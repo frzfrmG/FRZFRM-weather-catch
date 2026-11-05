@@ -109,7 +109,22 @@
     door: function (t) { bell(N.D6, t, 0.6, 0.09); bell(N.A6, t + 0.12, 0.8, 0.08); },
     stage: function (t) { bell(N.G5, t, 0.8, 0.1); bell(N.D6, t + 0.1, 0.9, 0.1); bell(N.G6, t + 0.2, 1.1, 0.09); sparkle(t + 0.25, 6); },
     day: function (t) { [N.C6, N.E6, N.G6, N.C7].forEach(function (f, i) { bell(f, t + i * 0.12, 1.1, 0.11); }); tone(N.C5, t + 0.48, 1.2, { type: 'triangle', vol: 0.08, a: 0.05 }); sparkle(t + 0.5, 12); },
-    best: function (t) { [N.E6, N.G6, N.C7].forEach(function (f, i) { bell(f, t + i * 0.1, 1.0, 0.11); }); sparkle(t + 0.3, 10); }
+    best: function (t) { [N.E6, N.G6, N.C7].forEach(function (f, i) { bell(f, t + i * 0.1, 1.0, 0.11); }); sparkle(t + 0.3, 10); },
+    // tap a jar to hear its weather, for about a second
+    jsun: function (t) {
+      bell(N.C6, t, 1.0, 0.07); bell(N.G6, t + 0.12, 1.0, 0.06);
+      [0.18, 0.34, 0.62].forEach(function (d) { tone(2600 + Math.random() * 600, t + d, 0.09, { vol: 0.07, f2: 3600 + Math.random() * 500, glide: 0.06 }); tone(3400, t + d + 0.1, 0.07, { vol: 0.05, f2: 2900 }); });
+    },
+    jrain: function (t) {
+      noise(t, 1.1, { type: 'highpass', f: 1800, vol: 0.09, a: 0.15 });
+      for (var i = 0; i < 16; i++) noise(t + Math.random() * 1.0, 0.025, { type: 'bandpass', f: 2500 + Math.random() * 3000, q: 3, vol: 0.12, a: 0.001 });
+    },
+    jfrost: function (t) { sparkle(t, 12, 0.05); bell(N.E6, t + 0.2, 1.1, 0.05); bell(N.B5 * 2, t + 0.45, 0.9, 0.04); },
+    jwind: function (t) { noise(t, 1.2, { type: 'bandpass', f: 380, f2: 1300, q: 1.1, vol: 0.24, a: 0.45 }); noise(t + 0.3, 0.9, { type: 'bandpass', f: 900, f2: 500, q: 2, vol: 0.1, a: 0.3 }); },
+    jstorm: function (t) { noise(t, 1.3, { type: 'lowpass', f: 420, f2: 70, vol: 0.4, a: 0.12 }); noise(t + 0.05, 1.0, { type: 'highpass', f: 2000, vol: 0.05, a: 0.2 }); },
+    jmist: function (t) { tone(220, t, 1.2, { type: 'sine', vol: 0.06, a: 0.4 }); tone(330, t + 0.1, 1.1, { type: 'sine', vol: 0.04, a: 0.4 }); noise(t, 1.1, { type: 'lowpass', f: 600, vol: 0.05, a: 0.4 }); },
+    jwonder: function (t) { [N.E6, N.A6, N.C7].forEach(function (f, i) { bell(f, t + i * 0.14, 1.1, 0.05); }); sparkle(t + 0.1, 14, 0.035); },
+    janimal: function (t) { tone(1800, t, 0.08, { vol: 0.07, f2: 2600, glide: 0.05 }); tone(2400, t + 0.12, 0.08, { vol: 0.06, f2: 1900, glide: 0.05 }); noise(t + 0.2, 0.5, { type: 'bandpass', f: 1200, q: 0.8, vol: 0.04, a: 0.2 }); }
   };
   /* the same sound again within 40 ms is skipped, so quick repeats don't pile up. Until the phone lets sounds play
      (after the first tap), a sound is dropped rather than saved up, so they don't all play at once later */

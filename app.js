@@ -1,12 +1,13 @@
-/* FRZFRM Weather Catch: the app.
-   Finds your area, gets the live weather, works out what you can catch, runs the catching games,
-   and keeps your shelf, points, levels, shelf rewards and Drive mode trips. Everything is saved on the phone. */
+/* Jarful (made by FRZFRM): the app.
+   Finds your area, gets the live weather, works out what you can catch, runs the catching games, and keeps your cottage:
+   its shelves of jars, the garden of animals, decorations, points, levels, errands, things to do and Drive mode trips.
+   Everything is saved on the phone. */
 (function () {
   'use strict';
   var WC = window.WC;
   var RU = WC.rules, SKY = WC.sky, AN = WC.animals, SP = WC.spotter, SK = WC.seek, LV = WC.seekLevels || [], ZA = WC.zoo;
   function sfx(n) { if (WC.sfx && S && S.sound !== false) WC.sfx.play(n); }
-  var VERSION = '0.17.1';
+  var VERSION = '1.0.0';
   var TEST = /[?&]test=1(&|$)/.test(location.search);
   var KEY = 'frzfrm-wc-state-1';
   var WX_KEY = 'frzfrm-wc-weather-1';
@@ -46,7 +47,8 @@
   function freshState() {
     return {
       v: 1, created: Date.now(), points: 0, book: {}, caught: {}, cool: {}, recent: {}, names: {}, log: [], haul: null, drive: false, passengerUntil: 0, onboarded: false,
-      rewards: {}, style: { wood: 'pine', lights: 'off', jars: {} }, oldJars: null, vmap: 2, animals: freshAnimals(), seek: freshSeek(), hop: freshHop(), sound: true, open: { animals: 0, games: 0 }, newTab: ''
+      rewards: {}, style: { wood: 'pine', lights: 'off', jars: {} }, oldJars: null, vmap: 2, animals: freshAnimals(), seek: freshSeek(), hop: freshHop(), sound: true, open: { animals: 0, games: 0 }, newTab: '',
+      decor: { wall: 'plaster', rug: 'mat', curtain: 'linen', lamp: 'candle' }, errand: null, streak: null, errandsDone: 0, goals: {}, lamp: true
     };
   }
   function known(list, id) { return list.some(function (x) { return x.id === id; }); }
@@ -97,6 +99,8 @@
   function cleanState(o) {
     if (!o || o.v !== 1 || typeof o.points !== 'number' || !isFinite(o.points) || !o.book || typeof o.book !== 'object') return null;
     var oldMap = !(o.vmap >= 2), hadOpen = !!(o.open && typeof o.open === 'object' && !Array.isArray(o.open));
+    // saved before 1.0: things already done are ticked off quietly, and the cottage starts with the best wallpaper they've earned
+    var before10 = !('goals' in o);
     var f = freshState();
     Object.keys(f).forEach(function (k) { if (!(k in o)) o[k] = f[k]; });
     ['caught', 'cool', 'recent', 'names', 'rewards'].forEach(function (k) { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {}; });
@@ -151,6 +155,14 @@
     if (o.photoNote && !Array.isArray(o.photoNote)) o.photoNote = null;
     if (o.day && (typeof o.day !== 'object' || typeof o.day.d !== 'string' || !o.day.n || typeof o.day.n !== 'object')) o.day = null;
     if (o.tripNote && (typeof o.tripNote !== 'object' || !Array.isArray(o.tripNote.trips))) o.tripNote = null;
+    if (!o.goals || typeof o.goals !== 'object' || Array.isArray(o.goals)) o.goals = {};
+    if (!o.decor || typeof o.decor !== 'object' || Array.isArray(o.decor)) o.decor = f.decor;
+    Object.keys(f.decor).forEach(function (k) { if (typeof o.decor[k] !== 'string') o.decor[k] = f.decor[k]; });
+    if (o.errand && (typeof o.errand !== 'object' || typeof o.errand.d !== 'string' || !Array.isArray(o.errand.parts))) o.errand = null;
+    if (o.streak && (typeof o.streak !== 'object' || typeof o.streak.d !== 'string' || typeof o.streak.n !== 'number')) o.streak = null;
+    if (typeof o.errandsDone !== 'number' || !isFinite(o.errandsDone)) o.errandsDone = 0;
+    o.lamp = o.lamp !== false;
+    if (before10) o.upgrade10 = 1;
     return o;
   }
   /* what's open. A new player starts with Catch and Shelf (and More). Animals open with the first weather jar, and the
@@ -812,39 +824,46 @@
   function newlyOpen() {
     var st = openState(S), out = [];
     ['animals', 'games'].forEach(function (k) { if (st[k] && !S.open[k]) { S.open[k] = Date.now(); out.push(k); } });
-    if (out.length) { if (R.tab !== 'animals') S.newTab = 'animals'; save(); }
+    if (out.length) { S.newTab = out.indexOf('animals') !== -1 ? 'animals' : 'play'; save(); }
     return out;
   }
+  /* Outside, the Cottage's shelves and Settings are open from the start. The Garden opens with the first weather jar, and
+     Play with the first animal (or at Level 3) */
   function applyOpen() {
-    var an = !!S.open.animals, gm = !!S.open.games, nav = $('nav-animals');
-    if (nav) { nav.hidden = !an; nav.classList.toggle('has-new', an && S.newTab === 'animals'); }
-    if ($('seek-btn')) $('seek-btn').hidden = !gm;
-    if ($('hop-btn')) $('hop-btn').hidden = !gm;
+    var an = !!S.open.animals, gm = !!S.open.games;
+    ['seg-garden', 'seg-garden2'].forEach(function (id) { if ($(id)) { $(id).hidden = !an; $(id).classList.toggle('has-new', an && S.newTab === 'animals'); } });
+    if ($('scan-out')) $('scan-out').hidden = !an || flying();
+    var np = $('nav-play');
+    if (np) { np.hidden = !gm; np.classList.toggle('has-new', gm && S.newTab === 'play'); }
+    if ($('nav-cottage')) $('nav-cottage').classList.toggle('has-new', an && S.newTab === 'animals');
     Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (el) { el.hidden = !S.open[el.getAttribute('data-open')]; });
-    if (!an && R.tab === 'animals') selectTab('catch');
+    if (!an && R.tab === 'animals') selectTab('shelf');
+    if (!gm && R.tab === 'play') selectTab('catch');
   }
   function render() {
     applyOpen();
+    applyDusk();
+    if (S.onboarded && $('overlay').hidden && !R.game) checkGoals();
     renderTop();
     if (R.tab === 'catch') renderCatch();
     else if (R.tab === 'shelf') renderShelfHead();
     else if (R.tab === 'animals') renderAnimalHead();
+    else if (R.tab === 'play') renderPlay();
     else renderMore();
     if (S.drive) renderDrive();
   }
   function jarCount() { return RU.shelfProgress(S.book).jars; }
   function renderTop() {
     var L = RU.levelFor(S.points);
-    $('lvl').textContent = 'Lv ' + L;
-    $('lvl').setAttribute('aria-label', 'Level ' + L + ', ' + S.points + ' points. Open your shelf');
-    $('nav-n').textContent = jarCount() + '/' + RU.SHELF_TOTAL;
+    $('lvl').textContent = 'Level ' + L;
+    $('lvl').setAttribute('aria-label', 'Level ' + L + ', ' + S.points + ' points. See what’s ahead');
   }
   function showProblem(kind) {
     R.problem = kind;
     render();
   }
   var PROBLEMS = {
-    denied: ['Location is switched off for this app', 'Weather Catch needs your location to know which weather you’re in. Turn on location for this website in your browser or phone settings, then tap Try again.'],
+    denied: ['Location is switched off for this app', 'Jarful needs your location to know which weather you’re in. Turn on location for this website in your browser or phone settings, then tap Try again.'],
     timeout: ['Couldn’t find where you are', 'Finding your location took too long. Check location services are on, then try again.'],
     unavailable: ['Couldn’t find where you are', 'Your phone couldn’t work out where you are. Check location services are on, then try again.'],
     insecure: ['Open the app from its secure link', 'Phones only share location with secure websites. Open the app from its https:// address.'],
@@ -874,8 +893,8 @@
     renderWonders();
     renderSpotTip();
     $('spot-btn').hidden = flying() || !spotUseful();
-    renderNearby();
-    renderComing();
+    renderErrand();
+    renderTodo();
     renderLog();
     var L = RU.levelFor(S.points);
     var warn = $('warn');
@@ -1059,46 +1078,6 @@
     tip.hidden = false;
     tip.innerHTML = '<strong>' + esc(T(s.id).name) + ' weather.</strong> ' + esc(s.why);
   }
-  function renderNearby() {
-    var box = $('nearby');
-    var L = RU.levelFor(S.points);
-    // hidden until it opens at Level 5 (Levels ahead shows what's coming)
-    if (!RU.unlocked('nearby', L)) { box.parentNode.hidden = true; box.innerHTML = ''; return; }
-    if (!R.area || !R.wx || !R.wx.cells) { box.innerHTML = '<p class="small">Nearby weather appears once the weather has loaded.</p>'; return; }
-    var cellById = {};
-    R.wx.cells.forEach(function (c) { cellById[c.id] = c; });
-    var rareNote = [];
-    var html = RU.neighbours(R.area).map(function (c) {
-      var id;
-      if (c.here) id = R.cls ? R.cls.headline : null;
-      else {
-        var cc = classifyCell(cellById[c.id], R.ctx || {});
-        id = cc ? cc.headline : null;
-        if (id && RU.rank(id) >= 3) rareNote.push(liveName(id) + ' to the ' + c.dir.toLowerCase());
-      }
-      var t = id ? T(id) : null;
-      var rare = id && RU.rank(id) >= 3;
-      return '<div class="g9' + (c.here ? ' here' : '') + (rare ? ' rare' : '') + '"' + (rare ? ' style="border-color:var(--r-' + t.r + ')"' : '') + '>' +
-        '<span class="g9-dir">' + (c.here ? 'You' : esc(c.dir)) + '</span>' +
-        (t ? '<span class="rc-' + t.r + '">' + icon(id, 20) + '</span><span class="g9-name">' + esc(liveName(id)) + '</span>' : '<span class="g9-name">' + (cellById[c.id] || c.here ? 'Quiet' : 'No data') + '</span>') +
-        '</div>';
-    }).join('');
-    box.innerHTML = '<div class="grid9">' + html + '</div><p class="near-note">' + (rareNote.length ? 'Rare nearby: ' + esc(rareNote.join(', ')) + '. Each area is about 5 km across.' : 'Nothing rare in the areas around you right now.') + '</p>';
-  }
-  function renderComing() {
-    var box = $('comingup');
-    var L = RU.levelFor(S.points);
-    if (!RU.unlocked('comingup', L)) { box.parentNode.hidden = true; box.innerHTML = ''; return; }
-    if (!R.coming.length) { box.innerHTML = '<p class="small">The forecast appears once the weather has loaded.</p>'; return; }
-    var rare = R.coming.filter(function (s) { return s.id !== 'quiet' && RU.rank(s.id) >= 3 && s.from > now() - HOUR; });
-    var rows = rare.length ? rare.slice(0, 6) : R.coming.slice(0, 5);
-    var head = rare.length ? '' : '<p class="small">Nothing rare forecast in the next two days. Here’s what’s coming:</p>';
-    box.innerHTML = head + '<ul class="timeline">' + rows.map(function (s) {
-      var t = s.id === 'quiet' ? null : T(s.id);
-      return '<li><span class="tl-when">' + esc(s.from <= now() ? 'Now' : whenLabel(s.from)) + '</span><span class="tl-what">' + (t ? '<span class="rc-' + t.r + '">' + icon(s.id, 18) + '</span>' + esc(segName(s)) : icon('quiet', 18) + 'Quiet night') + '</span>' +
-        (t ? '<span class="tl-r rc-' + t.r + '">' + rlabel(s.id) + '</span>' : '<span></span>') + '</li>';
-    }).join('') + '</ul>';
-  }
   function renderLog() {
     var d = today();
     var items = S.log.filter(function (e) { return RU.dayKey(e.t) === d; }).slice(-8).reverse();
@@ -1258,20 +1237,25 @@
       if (cv) { R.shelfJars.push(cv); if (jarObserver) jarObserver.observe(cv); }
     }
   }
+  /* the cottage card at the top of the Cottage: the house as it's grown, what's in it, and what the next level brings */
   function renderShelfHead() {
-    var L = RU.levelFor(S.points);
-    var lo = RU.pointsFor(L), hi = RU.pointsFor(L + 1);
-    $('lv-n').textContent = L;
-    $('lv-title').textContent = S.rewards.full ? RU.KEEPER : RU.titleFor(L);
-    $('lv-pts').textContent = S.points.toLocaleString('en-GB') + ' / ' + hi.toLocaleString('en-GB') + ' points';
-    $('lv-fill').style.width = Math.round((S.points - lo) / (hi - lo) * 100) + '%';
-    var prog = RU.shelfProgress(S.book);
+    var box = $('cottage-card');
+    if (!box) return;
+    var L = RU.levelFor(S.points), lo = RU.pointsFor(L), hi = RU.pointsFor(L + 1), nx = nextUnlock();
+    var an = Object.keys(S.animals.book).length, jars = jarCount();
+    var sub = jars + ' ' + plural(jars, 'jar') + (S.open.animals ? ' and ' + an + ' ' + plural(an, 'animal') : '');
+    var html = '<div class="ck-text"><h1 class="ck-title">Your cottage</h1><span class="ck-sub">' + esc(sub) + '</span>' +
+      '<button type="button" class="ck-level" id="ck-level" aria-label="' + esc((hi - S.points) + ' points to Level ' + (L + 1) + '. See what’s ahead') + '"><span class="bar" aria-hidden="true"><span style="width:' + Math.round((S.points - lo) / (hi - lo) * 100) + '%"></span></span>' +
+      '<span class="ck-pts">' + (hi - S.points).toLocaleString('en-GB') + ' points to Level ' + (L + 1) + '</span>' +
+      (nx ? '<span class="ck-next">' + (nx.cat ? swatch(nx.cat, nx.it.id) : icon('star', 14)) + (nx.L === L + 1 ? '' : 'Level ' + nx.L + ': ') + esc(nx.text) + '</span>' : '') + '</button></div>' +
+      '<div class="ck-house">' + houseSvg(L) + '</div>';
+    if (box.innerHTML !== html) box.innerHTML = html;
     var later = RU.ORDERED.filter(function (t) { return !RU.catchable(t); }).map(function (t) { return t.name; });
     if ($('shelf-note')) {
       $('shelf-note').textContent = later.length ? listText(later) + (later.length === 1 ? ' arrives' : ' arrive') + ' in a later version.' : '';
       $('shelf-note').hidden = !later.length;
     }
-    renderRewardCard(prog);
+    ['seg-shelves', 'seg-shelves2'].forEach(function (id) { if ($(id)) $(id).setAttribute('aria-pressed', id === 'seg-shelves' ? 'true' : 'false'); });
     var sm = $('sky-meta');
     if (sm && sm.textContent !== skyMeta()) sm.textContent = skyMeta();
   }
@@ -1348,7 +1332,7 @@
     if ($('row-chips')) $('row-chips').innerHTML = rowChips(prog);
     var box = $('shelves');
     // one cabinet: every row is a compartment with a nameplate, in the shelf's own wood
-    box.className = 'shelves cabinet wood-' + S.style.wood + ' lights-' + S.style.lights;
+    box.className = 'shelves cabinet ' + wallClass() + ' wood-' + S.style.wood + ' lights-' + S.style.lights;
     var html = RU.ELEMENTS.map(function (el, i) {
       var row = prog.rows[i];
       var types = RU.ORDERED.filter(function (t) { return t.el === el.id; });
@@ -1470,7 +1454,7 @@
     if (S.oldJars) { cards.unshift({ oldJars: S.oldJars }); S.oldJars = null; }
     if (!cards.length) return;
     var after = RU.levelFor(S.points);
-    if (after > before) { cards[cards.length - 1].lvUp = after; addLog('Level ' + after + '!'); }
+    if (after > before) { cards[cards.length - 1].lvUp = after; addLog('Level ' + after + '!'); cards.push({ lvl: after, from: before }); }
     save();
     render();
     if (R.tab === 'shelf') renderShelf();
@@ -1549,7 +1533,6 @@
     var fill = function (anim) {
       $('r-title').textContent = rw.name;
       var pts = rw.bonus ? '+' + rw.bonus + ' bonus points' : 'A new look for your shelf';
-      if (r.lvUp) pts += ' · Level ' + r.lvUp + '! ' + unlockText(r.lvUp);
       $('r-points').textContent = pts;
       $('r-line').textContent = rw.done;
       $('r-stats').textContent = rewardStats(rw);
@@ -1564,7 +1547,7 @@
       confetti(rw.kind === 'jars' || rw.kind === 'level' ? 36 : rw.kind === 'full' ? 70 : 50);
       sfx(rw.kind === 'full' ? 'legend' : 'reward');
       try { if (navigator.vibrate) navigator.vibrate([30, 60, 30]); } catch (e) {}
-      if (r.lvUp) { setTimeout(function () { sfx('level'); }, 700); toast('Level ' + r.lvUp + '! ' + unlockText(r.lvUp)); }
+
     };
     if (!boxOn()) {
       prev.innerHTML = rewardPreview(rw, false);
@@ -1786,10 +1769,12 @@
     RU.UNLOCKS.forEach(function (u) { at(u.level).items.push({ kind: 'unlock', name: u.name, text: u.text, hint: u.hint }); });
     RU.LEVEL_REWARDS.forEach(function (r) { at(r.level).items.push({ kind: 'style', name: r.name, text: r.about, hint: r.hint }); });
     RU.JAR_LOOKS.forEach(function (lk) { if (lk.level > 1) at(lk.level).items.push({ kind: 'jar', name: lk.name, text: lk.about, hint: 'A new look for your jars' }); });
+    ROOMS.forEach(function (rm) { at(rm.lv).items.push({ kind: 'room', name: rm.name, text: 'Your cottage grows.', hint: 'Your cottage grows' }); });
+    DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (it.lv > 1) at(it.lv).items.push({ kind: 'decor', name: decorLabel(cat, it), text: 'Put it up in Decorate.', hint: 'Something new for your cottage' }); }); });
     return Object.keys(road).map(Number).sort(function (a, b) { return a - b; }).map(function (L) { return road[L]; });
   }
   function maskName(n) { return n.split(' ').map(function (w) { return w.charAt(0) + w.slice(1).replace(/[^\s]/g, '•'); }).join(' '); }
-  var ROAD_KIND = { title: 'New title', unlock: 'Unlocks', style: 'Shelf look', jar: 'Jar look' };
+  var ROAD_KIND = { title: 'New title', unlock: 'Unlocks', style: 'Shelf look', jar: 'Jar look', room: 'New room', decor: 'For your cottage' };
   function openLevels() {
     var L = RU.levelFor(S.points), lo = RU.pointsFor(L), hi = RU.pointsFor(L + 1);
     var road = levelRoad(), ahead = 0, nextLv = null;
@@ -1816,6 +1801,561 @@
     });
     var nx = $('i-body').querySelector('.lr-stop.next');
     if (nx) setTimeout(function () { var sh = $('sheet'); if (sh && nx.offsetTop > sh.clientHeight * 0.6) sh.scrollTop = nx.offsetTop - sh.clientHeight * 0.35; }, 30);
+  }
+
+  /* ---------- the cottage: decorations and rooms ----------
+     Each level brings something for the cottage: a wallpaper, a rug, curtains or a lamp, and now and then a new room.
+     A few are earned by doing something (a named storm, a rainbow, the Northern Lights), and errands give some as gifts.
+     The wallpaper goes behind the shelves; the rug, curtains and lamp are in the room you see in Decorate */
+  var DECOR = {
+    wall: { name: 'Wallpaper', one: 'wallpaper', items: [
+      { id: 'plaster', name: 'Plaster', lv: 1 }, { id: 'sprig', name: 'Sprig', lv: 2 }, { id: 'ticking', name: 'Ticking stripe', lv: 4 },
+      { id: 'rosebud', name: 'Rosebud', lv: 5 }, { id: 'raindrop', name: 'Raindrop', lv: 8 }, { id: 'panel', name: 'Wood panel', lv: 11 },
+      { id: 'snowflake', name: 'Snowflake', lv: 13 }, { id: 'starry', name: 'Starry night', lv: 16 }, { id: 'ivy', name: 'Ivy', lv: 20 },
+      { id: 'cloud', name: 'Cloud', lv: 25 }, { id: 'sunny', name: 'Little suns', lv: 30 },
+      { id: 'daisy', name: 'Daisy', gift: 1 }, { id: 'polka', name: 'Polka dot', gift: 7 }, { id: 'storm', name: 'Storm', feat: 'storm' }] },
+    rug: { name: 'Rugs', one: 'rug', items: [
+      { id: 'mat', name: 'Doormat', lv: 1 }, { id: 'rag', name: 'Rag rug', lv: 3 }, { id: 'patch', name: 'Patchwork rug', lv: 10 },
+      { id: 'braid', name: 'Braided rug', lv: 14 }, { id: 'sheep', name: 'Woolly rug', lv: 18 }, { id: 'runner', name: 'Stripy runner', gift: 3 },
+      { id: 'rainbow', name: 'Rainbow rug', feat: 'rainbow' }] },
+    curtain: { name: 'Curtains', one: 'curtains', items: [
+      { id: 'linen', name: 'Linen', lv: 1 }, { id: 'gingham', name: 'Gingham', lv: 7 }, { id: 'lace', name: 'Lace', lv: 12 },
+      { id: 'velvet', name: 'Dusk velvet', lv: 22 }, { id: 'sunflower', name: 'Sunflower', lv: 26 }, { id: 'meadow', name: 'Meadow', gift: 14 }] },
+    lamp: { name: 'Lamps', one: 'lamp', items: [
+      { id: 'candle', name: 'Candle', lv: 1 }, { id: 'brass', name: 'Brass lamp', lv: 6 }, { id: 'mushroom', name: 'Mushroom lamp', lv: 15 },
+      { id: 'moon', name: 'Moon lamp', lv: 24 }, { id: 'lantern', name: 'Lantern', gift: 30 }, { id: 'aurora', name: 'Aurora lamp', feat: 'aurora' }] }
+  };
+  var DECOR_CATS = ['wall', 'rug', 'curtain', 'lamp'];
+  var ROOMS = [{ lv: 5, name: 'The hallway' }, { lv: 9, name: 'The attic' }, { lv: 13, name: 'The porch' }, { lv: 17, name: 'The greenhouse' }, { lv: 21, name: 'The tower' }, { lv: 30, name: 'The weathervane' }];
+  var FEATS = { storm: 'Catch a named storm', rainbow: 'Catch a rainbow', aurora: 'Catch the Northern Lights' };
+  function decorItem(cat, id) { var c = DECOR[cat]; return c ? c.items.filter(function (it) { return it.id === id; })[0] || null : null; }
+  function featDone(f) {
+    var has = function (id) { return !!(S.book[id] && S.book[id].n); };
+    return f === 'storm' ? has('namedstorm') : f === 'rainbow' ? has('rainbow') || has('doublerainbow') : f === 'aurora' ? has('aurora') : false;
+  }
+  function decorOwned(it) {
+    if (!it) return false;
+    if (it.lv) return RU.levelFor(S.points) >= it.lv;
+    if (it.gift) return (S.errandsDone || 0) >= it.gift;
+    return featDone(it.feat);
+  }
+  function decorHow(it) { return it.lv ? 'Level ' + it.lv : it.gift ? (it.gift === 1 ? 'Your first errand' : it.gift + ' errands') : FEATS[it.feat]; }
+  /* "Rosebud wallpaper", "Gingham curtains", "Rag rug", "Brass lamp" */
+  function decorLabel(cat, it) {
+    if (cat === 'wall') return it.name + ' wallpaper';
+    if (cat === 'curtain') return it.name + ' curtains';
+    if (cat === 'lamp' && !/lamp|candle|lantern/i.test(it.name)) return it.name + ' lamp';
+    return it.name;
+  }
+  function decorAt(L) {
+    var out = [];
+    DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (it.lv === L && L > 1) out.push({ cat: cat, it: it }); }); });
+    return out;
+  }
+  function roomAt(L) { return ROOMS.filter(function (r) { return r.lv === L; })[0] || null; }
+  function decorChoices() {
+    var n = 0;
+    DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (decorOwned(it)) n += 1; }); });
+    return n;
+  }
+  function wallClass() { var w = decorItem('wall', S.decor.wall); return 'wp-' + (w && decorOwned(w) ? w.id : 'plaster'); }
+  function setDecor(cat, id) {
+    var it = decorItem(cat, id);
+    if (!it || !decorOwned(it) || S.decor[cat] === id) return false;
+    S.decor[cat] = id;
+    save();
+    sfx('clink');
+    errandHit('decor');
+    return true;
+  }
+  /* the next thing a level brings: { L, text, cat, it } */
+  function nextUnlock() {
+    var L = RU.levelFor(S.points);
+    for (var n = L + 1; n <= 40; n++) {
+      var d = decorAt(n), rm = roomAt(n);
+      if (rm) return { L: n, text: rm.name };
+      if (d.length) return { L: n, text: decorLabel(d[0].cat, d[0].it), cat: d[0].cat, it: d[0].it };
+    }
+    return null;
+  }
+
+  /* the cottage from outside: it grows a room at a time */
+  function houseSvg(L, w) {
+    var p = '<svg viewBox="0 0 124 104" width="' + (w || 112) + '" height="' + Math.round((w || 112) * 104 / 124) + '" aria-hidden="true" class="house">';
+    p += '<ellipse cx="62" cy="97" rx="60" ry="6.5" fill="var(--ground,#E1D3B8)"></ellipse>';
+    if (L >= 21) p += '<rect x="86" y="22" width="15" height="44" rx="2" fill="#F3E3C3" stroke="#6F4A2E" stroke-width="2"></rect><path d="M84 24 L93.5 6 L103 24 Z" fill="#C98E4E" stroke="#9A6A3A" stroke-width="2" stroke-linejoin="round"></path><rect x="90" y="32" width="7" height="9" rx="3.5" fill="#FFD27A" stroke="#6F4A2E" stroke-width="1.6"></rect>';
+    if (L >= 30) p += '<path d="M93.5 6V-2M89 1h9" stroke="#6F4A2E" stroke-width="1.6" stroke-linecap="round"></path><path d="M95 -3l5 1.5-5 1.5z" fill="#E9A23B"></path>';
+    p += '<rect x="74" y="18" width="9" height="22" rx="1.5" fill="#9A6A43"></rect>';
+    p += '<circle cx="79" cy="12" r="3.4" fill="#FFFBF3" opacity=".75"></circle><circle cx="84" cy="5" r="4.4" fill="#FFFBF3" opacity=".5"></circle>';
+    if (L >= 17) p += '<path d="M2 70 L13 60 L24 70 Z" fill="#DCEBEE" stroke="#5F7F51" stroke-width="2" stroke-linejoin="round"></path><rect x="2" y="70" width="22" height="24" rx="1.5" fill="#DCEBEE" stroke="#5F7F51" stroke-width="2"></rect><path d="M13 62v32M2 82h22" stroke="#5F7F51" stroke-width="1.4"></path><circle cx="9" cy="89" r="3" fill="#6C8C5B"></circle>';
+    else p += '<circle cx="12" cy="88" r="9" fill="#6C8C5B"></circle>';
+    if (L >= 5) p += '<rect x="95" y="62" width="25" height="32" rx="3" fill="#F3E3C3" stroke="#6F4A2E" stroke-width="2"></rect><path d="M91 64 L107.5 50 L124 64 Z" fill="#C98E4E" stroke="#9A6A3A" stroke-width="2" stroke-linejoin="round"></path><rect x="102" y="71" width="11" height="11" rx="2" fill="#FFD27A" stroke="#6F4A2E" stroke-width="1.8"></rect>';
+    else p += '<circle cx="110" cy="88" r="10" fill="#5F7F51"></circle>';
+    p += '<rect x="24" y="48" width="72" height="46" rx="4" fill="#F3E3C3" stroke="#6F4A2E" stroke-width="2"></rect>';
+    p += '<path d="M14 52 L60 12 L106 52 Z" fill="#C98E4E" stroke="#9A6A3A" stroke-width="2.5" stroke-linejoin="round"></path>';
+    p += L >= 9 ? '<circle cx="60" cy="36" r="7.5" fill="#FFD27A" stroke="#6F4A2E" stroke-width="2"></circle><path d="M60 28.5v15M52.5 36h15" stroke="#6F4A2E" stroke-width="1.4"></path>' : '<circle cx="60" cy="36" r="7" fill="#FFFBF3" stroke="#6F4A2E" stroke-width="2" stroke-dasharray="3 2.5"></circle>';
+    p += '<rect x="32" y="60" width="14" height="14" rx="2" fill="#FFD27A" stroke="#6F4A2E" stroke-width="2"></rect><rect x="74" y="60" width="14" height="14" rx="2" fill="#FFD27A" stroke="#6F4A2E" stroke-width="2"></rect>';
+    if (L >= 13) p += '<path d="M46 66 L60 57 L74 66 Z" fill="#C66A43" stroke="#9A4A2A" stroke-width="1.6" stroke-linejoin="round"></path><path d="M49 66v28M71 66v28" stroke="#9A6A43" stroke-width="2"></path>';
+    p += '<rect x="52" y="66" width="16" height="28" rx="8" fill="#6F4A2E"></rect><circle cx="64" cy="81" r="1.6" fill="#F3D08E"></circle>';
+    return p + '</svg>';
+  }
+  /* the garden picture follows the season where you are (the UK's seasons) */
+  function season() { var m = new Date(now()).getMonth(); return m >= 2 && m <= 4 ? 'spring' : m >= 5 && m <= 7 ? 'summer' : m >= 8 && m <= 10 ? 'autumn' : 'winter'; }
+  function gardenSvg() {
+    var sn = season(), night = document.documentElement.classList.contains('dusk');
+    var sky = night ? '#3B3F63' : { spring: '#DCEBEE', summer: '#CFE6F5', autumn: '#EADFCB', winter: '#E4EBF0' }[sn];
+    var hill = { spring: '#7E9C69', summer: '#6C8C5B', autumn: '#9A8A4E', winter: '#E9EEF2' }[sn];
+    var grass = { spring: '#9DBF7E', summer: '#8DAF73', autumn: '#B79A5A', winter: '#F7F9FB' }[sn];
+    var tree = { spring: '#F1B9C8', summer: '#5F7F51', autumn: '#D98A3A', winter: '#9A8A7A' }[sn];
+    var s = '<svg viewBox="0 0 354 78" preserveAspectRatio="xMidYMid slice" aria-hidden="true">';
+    s += '<rect width="354" height="78" fill="' + sky + '"></rect>';
+    s += night ? '<circle cx="300" cy="20" r="9" fill="#FFF1C6"></circle><circle cx="296" cy="17" r="9" fill="' + sky + '"></circle><circle cx="250" cy="14" r="1.2" fill="#fff"></circle><circle cx="200" cy="24" r="1" fill="#fff"></circle><circle cx="330" cy="40" r="1" fill="#fff"></circle>' : '<circle cx="300" cy="22" r="11" fill="#FFE3A3"></circle>';
+    s += '<path d="M0 50 C 30 34, 60 34, 90 48 C 120 32, 150 32, 180 46 C 210 30, 244 30, 270 46 C 300 34, 330 34, 354 44 L354 78 L0 78 Z" fill="' + hill + '"></path>';
+    s += '<rect x="0" y="58" width="354" height="20" fill="' + grass + '"></rect>';
+    // a tree in its season
+    s += '<rect x="153" y="36" width="5" height="26" fill="#7A5232"></rect>';
+    s += sn === 'winter' ? '<path d="M155.5 40l-12-10M155.5 44l12-12M155.5 38l-4-12M155.5 38l6-12" stroke="#7A5232" stroke-width="2" stroke-linecap="round"></path>' : '<circle cx="155.5" cy="30" r="14" fill="' + tree + '"></circle><circle cx="146" cy="36" r="9" fill="' + tree + '"></circle><circle cx="165" cy="36" r="9" fill="' + tree + '"></circle>';
+    s += '<rect x="196" y="40" width="5" height="26" fill="#9A6A43"></rect><rect x="236" y="40" width="5" height="26" fill="#9A6A43"></rect><rect x="196" y="46" width="45" height="4" fill="#B07A4C"></rect><rect x="196" y="56" width="45" height="4" fill="#B07A4C"></rect>';
+    s += '<rect x="62" y="34" width="4" height="30" fill="#7A5232"></rect><path d="M52 34 L64 24 L76 34 Z" fill="#C66A43"></path><rect x="55" y="33" width="18" height="12" rx="2" fill="#E9C27A"></rect><circle cx="64" cy="39" r="2.4" fill="#5A4126"></circle>';
+    s += '<ellipse cx="110" cy="68" rx="24" ry="6" fill="' + (sn === 'winter' ? '#CFE3F1' : '#9CC8E0') + '"></ellipse>';
+    if (sn === 'spring') s += '<circle cx="30" cy="66" r="3" fill="#FFFFFF"></circle><circle cx="40" cy="70" r="3" fill="#F2C45A"></circle><circle cx="286" cy="68" r="3" fill="#E58FA8"></circle><circle cx="298" cy="64" r="2.4" fill="#FFFFFF"></circle><circle cx="140" cy="44" r="1.6" fill="#F1B9C8"></circle><circle cx="172" cy="50" r="1.6" fill="#F1B9C8"></circle>';
+    if (sn === 'summer') s += '<circle cx="30" cy="66" r="3" fill="#F2C45A"></circle><circle cx="40" cy="70" r="3" fill="#E58FA8"></circle><circle cx="286" cy="68" r="3.4" fill="#F2C45A"></circle><circle cx="298" cy="64" r="3" fill="#FFFFFF"></circle><circle cx="320" cy="70" r="3" fill="#C66A43"></circle>';
+    if (sn === 'autumn') s += '<path d="M120 20c3-3 7-3 9 0-3 3-7 3-9 0zM180 50c3-3 7-3 9 0-3 3-7 3-9 0zM60 54c3-3 7-3 9 0-3 3-7 3-9 0zM280 60c3-3 7-3 9 0-3 3-7 3-9 0z" fill="#C66A43"></path><path d="M100 40c3-3 7-3 9 0-3 3-7 3-9 0zM230 30c3-3 7-3 9 0-3 3-7 3-9 0z" fill="#E9A23B"></path>';
+    if (sn === 'winter') s += '<circle cx="40" cy="20" r="1.6" fill="#fff"></circle><circle cx="90" cy="12" r="1.4" fill="#fff"></circle><circle cx="130" cy="28" r="1.8" fill="#fff"></circle><circle cx="210" cy="16" r="1.5" fill="#fff"></circle><circle cx="260" cy="30" r="1.6" fill="#fff"></circle><circle cx="330" cy="14" r="1.4" fill="#fff"></circle><circle cx="300" cy="64" r="5" fill="#fff"></circle><circle cx="300" cy="56" r="3.6" fill="#fff"></circle>';
+    return s + '</svg>';
+  }
+  function lampSvg(id) {
+    var g = '<svg viewBox="0 0 40 120" aria-hidden="true">', base = '<rect x="18.5" y="32" width="3" height="78" fill="#6F4A2E"></rect><ellipse cx="20" cy="113" rx="12" ry="4.5" fill="#6F4A2E"></ellipse>';
+    if (id === 'candle') return g + '<rect x="15" y="78" width="10" height="30" rx="2" fill="#FFFBF3" stroke="#B87A22" stroke-width="1.5"></rect><path d="M20 64c4 6 4 10 0 13-4-3-4-7 0-13z" fill="#F2C45A"></path><ellipse cx="20" cy="110" rx="12" ry="4" fill="#B87A22"></ellipse></svg>';
+    if (id === 'mushroom') return g + '<path d="M2 40a18 16 0 0 1 36 0z" fill="#C66A43"></path><circle cx="12" cy="32" r="3" fill="#FFFBF3"></circle><circle cx="25" cy="28" r="3.5" fill="#FFFBF3"></circle><rect x="15" y="40" width="10" height="68" rx="4" fill="#F3E3C3"></rect><ellipse cx="20" cy="112" rx="12" ry="4.5" fill="#6F4A2E"></ellipse></svg>';
+    if (id === 'moon') return g + '<circle cx="20" cy="26" r="16" fill="#FFF1C6" stroke="#E9A23B" stroke-width="2"></circle><circle cx="27" cy="21" r="13" fill="#F3D08E" opacity=".55"></circle>' + base.replace('y="32"', 'y="42"') + '</svg>';
+    if (id === 'lantern') return g + '<path d="M14 40h12l3 6v28l-3 6H14l-3-6V46z" fill="#3A3045" stroke="#6F4A2E" stroke-width="2"></path><rect x="13" y="47" width="14" height="26" rx="2" fill="#FFD27A"></rect><path d="M20 52c3 4 3 8 0 11-3-3-3-7 0-11z" fill="#E9A23B"></path><path d="M16 40c0-6 8-6 8 0" fill="none" stroke="#6F4A2E" stroke-width="2"></path><ellipse cx="20" cy="112" rx="12" ry="4.5" fill="#6F4A2E"></ellipse></svg>';
+    var shade = id === 'aurora' ? '#9FE3C4" stroke="#4E9A7A' : id === 'brass' ? '#F3D08E" stroke="#B87A22' : '#FFFBF3" stroke="#B87A22';
+    return g + '<path d="M9 4h22l7 28H2z" fill="' + shade + '" stroke-width="2.4" stroke-linejoin="round"></path>' + (id === 'brass' ? '<rect x="17" y="32" width="6" height="78" fill="#C98A1E"></rect><ellipse cx="20" cy="113" rx="12" ry="4.5" fill="#C98A1E"></ellipse>' : base) + '</svg>';
+  }
+  /* the room, for Decorate: the wallpaper, a window with its curtains, the lamp, the rug, and shelves with your best jars */
+  function roomHtml(d) {
+    d = d || S.decor;
+    var ids = bestJars(shelfIds(), 6), night = document.documentElement.classList.contains('dusk');
+    var jar = function (id) { return '<canvas data-id="' + id + '" aria-hidden="true"></canvas>'; };
+    var w = decorItem('wall', d.wall), rug = decorItem('rug', d.rug), cu = decorItem('curtain', d.curtain), lp = decorItem('lamp', d.lamp);
+    return '<div class="room wp-' + d.wall + '" role="img" aria-label="' + esc('Your room: ' + decorLabel('wall', w) + ', ' + decorLabel('curtain', cu) + ', ' + decorLabel('lamp', lp) + ' and ' + decorLabel('rug', rug)) + '">' +
+      '<span class="room-glow"></span>' +
+      '<span class="room-window' + (night ? ' night' : '') + '"><i></i><b></b></span><span class="room-sill"></span><span class="room-rail"></span>' +
+      '<span class="cur cur-l cu-' + d.curtain + '"></span><span class="cur cur-r cu-' + d.curtain + '"></span>' +
+      '<span class="room-lamp lp-' + d.lamp + '">' + lampSvg(d.lamp) + '</span>' +
+      '<span class="room-shelves"><span class="rs-row">' + ids.slice(0, 3).map(jar).join('') + '</span><span class="rs-plank"></span><span class="rs-row">' + ids.slice(3, 6).map(jar).join('') + '</span><span class="rs-plank"></span></span>' +
+      '<span class="room-skirt"></span><span class="room-floor"></span><span class="rug rg-' + d.rug + '"></span></div>';
+  }
+  function swatch(cat, id) {
+    if (cat === 'wall') return '<span class="sw wp-' + id + '"></span>';
+    if (cat === 'rug') return '<span class="sw sw-rug"><span class="rug rg-' + id + '"></span></span>';
+    if (cat === 'curtain') return '<span class="sw sw-cur"><span class="cur cu-' + id + '"></span><span class="cur cu-' + id + '"></span></span>';
+    return '<span class="sw sw-lamp">' + lampSvg(id) + '</span>';
+  }
+  function decorBody() {
+    var cat = DECOR[R.decoCat] ? R.decoCat : 'wall', L = RU.levelFor(S.points), nx = nextUnlock();
+    var tabs = DECOR_CATS.map(function (c) { return '<button type="button" class="dtab' + (c === cat ? ' on' : '') + '" data-dtab="' + c + '" aria-pressed="' + (c === cat) + '">' + DECOR[c].name + '</button>'; }).join('') +
+      '<button type="button" class="dtab" data-dstyle="1">Shelves</button>';
+    var items = DECOR[cat].items.slice().sort(function (a, b) { return (decorOwned(b) ? 1 : 0) - (decorOwned(a) ? 1 : 0) || (a.lv || 99) - (b.lv || 99); });
+    var grid = items.map(function (it) {
+      var own = decorOwned(it), on = S.decor[cat] === it.id;
+      var sub = on ? 'In use' : own ? 'Yours' : (nx && nx.it === it ? 'Next: ' : '') + decorHow(it);
+      return '<button type="button" class="ditem' + (on ? ' on' : '') + (own ? '' : ' locked') + '" data-decor="' + cat + ':' + it.id + '"' + (own ? '' : ' aria-disabled="true"') + ' aria-pressed="' + on + '" aria-label="' + esc(decorLabel(cat, it) + ', ' + sub) + '">' +
+        swatch(cat, it.id) + '<span class="di-badge" aria-hidden="true">' + (on ? icon('check', 13) : own ? '' : icon('lock', 12)) + '</span>' +
+        '<span class="di-n">' + esc(it.name) + '</span><span class="di-s' + (nx && nx.it === it ? ' next' : '') + '">' + esc(sub) + '</span></button>';
+    }).join('');
+    var rooms = ROOMS.filter(function (r) { return L >= r.lv; }).map(function (r) { return r.name.replace(/^The /, 'the '); });
+    var nextRoom = ROOMS.filter(function (r) { return L < r.lv; })[0];
+    return roomHtml() +
+      '<div class="room-cap"><strong>' + (rooms.length ? 'Your cottage has ' + esc(listText(rooms)) : 'Your living room') + '</strong>' + (nextRoom ? '<span>' + icon('lock', 13) + esc(nextRoom.name) + ' at Level ' + nextRoom.lv + '</span>' : '') + '</div>' +
+      '<div class="dtabs" role="group" aria-label="What to change">' + tabs + '</div><div class="dgrid">' + grid + '</div>' +
+      '<p class="muted">New things arrive as you level up. Errands bring a few as gifts, and some only come from catching something special.</p>';
+  }
+  function openDecorate(cat) {
+    R.decoCat = cat || R.decoCat || 'wall';
+    showInfo({ label: 'Your cottage', title: 'Decorate', body: decorBody(), actions: [{ label: 'Done', primary: true, fn: closeSheet }] });
+    collectPreview($('i-body'));
+    drawPreview(2);
+  }
+  function redrawDecor() {
+    var bd = $('i-body'), keep = $('sheet').scrollTop;
+    bd.innerHTML = decorBody();
+    collectPreview(bd);
+    drawPreview(2);
+    $('sheet').scrollTop = keep;
+  }
+
+  /* ---------- today's errand ----------
+     Each day: one bit of weather the forecast says is coming here today (or that's here now), and one easy thing you can
+     do anywhere, like scanning any animal (pets count). If the forecast turns out wrong, any catch counts for the weather.
+     One free swap a day, and a day off doesn't break the streak */
+  var ERRAND_PTS = 40;
+  var ERRAND_TEXT = { animal: ['scan any animal (pets count)', 'Any animal'], seek: ['find a hidden animal in Hide & seek', 'A Hide & seek find'], hop: ['play a round of Weather Hop', 'A Weather Hop round'],
+    decor: ['change something in your cottage', 'Decorate'], variants: ['look through a jar’s variants', 'Jar variants'], jar: ['open a jar on your shelves and hear its weather', 'Open a jar'], any: ['catch any weather', 'Any weather'] };
+  function dayRand(salt) { var s = today() + '|' + salt, h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; }
+  function dayNum(k) { var p = String(k).split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000); }
+  function endOfDay() { var d = new Date(now()); d.setHours(23, 59, 59, 999); return d.getTime(); }
+  function clock12(t) { var d = new Date(t), h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + (m ? ':' + pad(m) : '') + (h < 12 ? 'am' : 'pm'); }
+  /* the weather the rest of today is forecast to bring here, longest first */
+  function weatherToday() {
+    var out = {}, eod = endOfDay(), t0 = now();
+    (R.coming || []).forEach(function (s) {
+      if (s.id === 'quiet' || s.from > eod || s.to <= t0 || !T(s.id) || !RU.catchable(T(s.id))) return;
+      var x = out[s.id] || (out[s.id] = { id: s.id, to: 0, len: 0 });
+      x.len += Math.min(s.to, eod) - Math.max(s.from, t0);
+      x.to = Math.max(x.to, Math.min(s.to, eod));
+    });
+    return Object.keys(out).map(function (k) { return out[k]; }).sort(function (a, b) { return b.len - a.len; });
+  }
+  function errandKinds() {
+    var k = [];
+    if (S.open.animals) k.push('animal');
+    if (S.open.games) { k.push('seek'); if (hopCaught().length) k.push('hop'); }
+    if (jarCount()) k.push('variants', 'jar');
+    if (decorChoices() > DECOR_CATS.length) k.push('decor');
+    return k;
+  }
+  function makeErrand() {
+    if (!R.cls || !R.wx) return null;
+    var parts = [], head = R.cls.headline && RU.catchable(T(R.cls.headline)) ? R.cls.headline : null, fc = weatherToday();
+    var pick = head ? (fc.filter(function (x) { return x.id === head; })[0] || { id: head, to: now() + HOUR }) : fc[0];
+    if (pick) parts.push({ k: 'w', id: pick.id, to: pick.to });
+    var kinds = errandKinds();
+    if (kinds.length) parts.push({ k: kinds.indexOf('animal') !== -1 && dayRand('a') < 0.6 ? 'animal' : kinds[Math.floor(dayRand('k') * kinds.length)] });
+    if (!parts.length) return null;
+    return { d: today(), parts: parts, sw: false, done: 0 };
+  }
+  function errandToday() {
+    if (!S.errand || S.errand.d !== today()) {
+      var e = makeErrand();
+      if (!e) return null;
+      S.errand = e;
+      save();
+    }
+    return S.errand;
+  }
+  function streakNow() { var s = S.streak; return s && dayNum(today()) - dayNum(s.d) <= 2 ? s.n : 0; }
+  /* is this bit of weather still on its way today? If not, any catch counts for it */
+  function stillComing(p) {
+    if (now() > (p.to || 0)) return false;
+    if (R.cls && R.cls.ids.indexOf(p.id) !== -1) return true;
+    return weatherToday().some(function (x) { return x.id === p.id; });
+  }
+  /* something done that an errand might ask for. Returns what the finished errand earned, or null */
+  function errandHit(kind, id) {
+    var e = S.errand;
+    if (!e || e.d !== today() || e.done) return null;
+    var hit = false;
+    e.parts.forEach(function (p) {
+      if (p.ok) return;
+      if (kind === 'w' && (p.k === 'any' || (p.k === 'w' && (p.id === id || !stillComing(p))))) { p.ok = 1; hit = true; }
+      else if (p.k === kind) { p.ok = 1; hit = true; }
+    });
+    if (!hit) return null;
+    if (e.parts.some(function (p) { return !p.ok; })) { save(); return null; }
+    return finishErrand(e);
+  }
+  function finishErrand(e) {
+    e.done = now();
+    var st = S.streak, gap = st ? dayNum(today()) - dayNum(st.d) : 99;
+    S.streak = { d: today(), n: gap >= 1 && gap <= 2 ? st.n + 1 : gap === 0 ? st.n : 1, best: 0 };
+    S.streak.best = Math.max(S.streak.n, st && st.best ? st.best : 0);
+    S.errandsDone = (S.errandsDone || 0) + 1;
+    S.points += ERRAND_PTS;
+    var gift = null;
+    DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (it.gift === S.errandsDone) gift = { cat: cat, it: it }; }); });
+    addLog('Errand done (+' + ERRAND_PTS + ')' + (gift ? ': a gift of ' + decorLabel(gift.cat, gift.it) : ''));
+    save();
+    return { pts: ERRAND_PTS, gift: gift, streak: S.streak.n };
+  }
+  function swapErrand() {
+    var e = errandToday();
+    if (!e || e.sw || e.done) return;
+    var kinds = errandKinds(), other = null;
+    e.parts.forEach(function (p, i) {
+      if (other || p.ok || p.k === 'w') return;
+      var alt = kinds.filter(function (k) { return k !== p.k; });
+      if (alt.length) { other = true; e.parts[i] = { k: alt[Math.floor(dayRand('s') * alt.length)] }; }
+    });
+    if (!other) e.parts.forEach(function (p, i) { if (!other && !p.ok && p.k === 'w') { other = true; e.parts[i] = { k: 'any' }; } });
+    if (!other) { toast('There’s nothing else to swap to today.'); return; }
+    e.sw = true;
+    save();
+    sfx('clink');
+    renderErrand();
+  }
+  function partText(p) { if (p.k !== 'w') return ERRAND_TEXT[p.k][0]; var nm = T(p.id).name; return 'catch ' + (/^[aeiou]/i.test(nm) ? 'an ' : 'a ') + nm + ' jar'; }
+  function partChip(p) {
+    if (p.k !== 'w') return ERRAND_TEXT[p.k][1];
+    var eod = endOfDay() - 60000;
+    return T(p.id).name + (p.to && p.to < eod ? ', till ' + clock12(p.to) : ', today');
+  }
+  function renderErrand() {
+    var el = $('errand');
+    if (!el) return;
+    var e = S.onboarded ? errandToday() : null;
+    if (!e) { el.hidden = true; return; }
+    el.hidden = false;
+    var n = streakNow(), parts = e.parts;
+    var sentence = parts.map(partText).join(', and ');
+    sentence = sentence.charAt(0).toUpperCase() + sentence.slice(1);
+    var html = '<div class="er-head"><span class="er-label">' + (e.done ? 'Errand done' : 'Today’s errand') + '</span>' +
+      (n ? '<span class="er-streak">' + icon('sun', 15) + n + ' ' + plural(n, 'day') + ' in a row</span>' : '') + '</div>' +
+      '<p class="er-text">' + (e.done ? 'Done for today. A new one tomorrow.' : esc(sentence) + ' for a surprise gift.') + '</p>' +
+      '<div class="er-parts">' + parts.map(function (p) { return '<span class="er-chip' + (p.ok ? ' ok' : '') + '">' + (p.ok ? icon('check', 14) : '') + esc(partChip(p)) + '</span>'; }).join('') + '</div>';
+    if (!e.done) html += '<div class="er-foot"><span>' + (parts.some(function (p) { return p.k === 'w'; }) ? 'From today’s forecast. If it’s wrong, any catch counts.' : 'Nothing’s forecast to catch today, so it’s something else.') + '</span>' +
+      (e.sw ? '' : '<button type="button" class="er-swap" id="er-swap">' + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"></path></svg>Swap</button>') + '</div>';
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+  function errandCardBody(res) {
+    return '<div class="er-done-art" aria-hidden="true">' + (res.gift ? swatch(res.gift.cat, res.gift.it.id) : icon('check', 40)) + '</div>' +
+      '<p><strong>+' + res.pts + ' points.</strong> ' + (res.streak > 1 ? 'That’s ' + res.streak + ' days in a row.' : 'Come back tomorrow for another.') + '</p>' +
+      (res.gift ? '<p>A gift for your cottage: <strong>' + esc(decorLabel(res.gift.cat, res.gift.it)) + '</strong>. Put it up in Decorate.</p>' : '');
+  }
+  function showErrandDone(res) {
+    showInfo({
+      label: 'Today’s errand', labelClass: 'rc-rare', title: 'Errand done!', body: errandCardBody(res),
+      actions: res.gift ? [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }, { label: 'Put it up', primary: true, fn: function () { putUp(res.gift.cat, res.gift.it); } }] :
+        [{ label: R.queue.length ? 'Next' : 'Lovely', primary: true, fn: nextReveal }]
+    });
+    confetti(24);
+    sfx('reward');
+  }
+  /* put a new decoration up: straight into Decorate, or, with more cards to come, after a word that it's up */
+  function putUp(cat, it) {
+    setDecor(cat, it.id);
+    if (R.queue.length) { toast(decorLabel(cat, it) + (cat === 'curtain' ? ' are up.' : ' is up.')); nextReveal(); return; }
+    closeSheet();
+    openDecorate(cat);
+  }
+  /* an errand finished outside a catch (a game, decorating): its card once nothing else is on screen */
+  function errandSoon(res) {
+    if (!res) return;
+    var tries = 0;
+    (function wait() {
+      if ($('overlay').hidden && $('hop').hidden && !R.game && !S.drive) { R.queue = []; showErrandDone(res); return; }
+      if (++tries < 600) setTimeout(wait, 1000);
+    })();
+  }
+  function errandToast(kind) { var res = errandHit(kind); if (res) errandSoon(res); }
+
+  /* ---------- things to do ----------
+     Longer goals with points: filling shelves, finding variants, beating bosses. Three show Outside, nearest first */
+  function goalCtx() {
+    var prog = RU.shelfProgress(S.book), rows = {}, vars = 0, surprise = 0, silver = 0, gold = 0, star5 = 0, places = 0, an = 0, homes = 0, hopS = 0, hopD = 0;
+    prog.rows.forEach(function (r) { rows[r.el] = r; });
+    Object.keys(S.book).forEach(function (id) {
+      var e = S.book[id];
+      if (!e || !e.n) return;
+      var f = varsFound(e);
+      vars += f;
+      surprise += f - (e.vars && e.vars.c ? 1 : 0);
+      if (e.n >= 5) silver += 1;
+      if (e.n >= RU.GOLD_AT) gold += 1;
+      if (e.best && e.best.stars >= 5) star5 += 1;
+      places = Math.max(places, (e.places || []).length);
+    });
+    Object.keys(S.animals.book).forEach(function (id) { an += 1; homes = Math.max(homes, homesFound(S.animals.book[id])); });
+    Object.keys(S.hop.best).forEach(function (id) { var b = S.hop.best[id]; hopS = Math.max(hopS, b.s || 0); hopD = Math.max(hopD, b.d || 1); });
+    return { jars: prog.jars, rows: rows, full: prog.rows.filter(function (r) { return r.complete; }).length, vars: vars, surprise: surprise, silver: silver, gold: gold, star5: star5, places: places,
+      an: an, homes: homes, hopS: hopS, hopD: hopD, boss10: S.seek.boss[10] ? 1 : 0, boss30: S.seek.boss[30] ? 1 : 0, errands: S.errandsDone || 0, streak: S.streak ? S.streak.best || S.streak.n : 0,
+      decor: DECOR_CATS.some(function (c) { return S.decor[c] !== freshState().decor[c]; }) ? 1 : 0 };
+  }
+  function row(el) { return function (c) { return c.rows[el] ? c.rows[el].have : 0; }; }
+  var GOALS = [
+    { id: 'w1', text: 'Catch your first weather', need: 1, pts: 20, have: function (c) { return c.jars; } },
+    { id: 'w5', text: 'Get 5 kinds of weather on your shelves', need: 5, pts: 50, have: function (c) { return c.jars; } },
+    { id: 'rain3', text: 'Get 3 rainy jars', need: 3, pts: 60, have: row('rain') },
+    { id: 'sun3', text: 'Get 3 sunny jars', need: 3, pts: 60, have: row('sun') },
+    { id: 'mist2', text: 'Get 2 misty jars', need: 2, pts: 60, have: row('mist') },
+    { id: 'wind2', text: 'Get 2 windy jars', need: 2, pts: 60, have: row('wind') },
+    { id: 'var1', text: 'Find a surprise variant', need: 1, pts: 30, have: function (c) { return c.surprise; } },
+    { id: 'deco', text: 'Change something in your cottage', need: 1, pts: 20, have: function (c) { return c.decor; } },
+    { id: 'err3', text: 'Do 3 errands', need: 3, pts: 50, have: function (c) { return c.errands; } },
+    { id: 'silver', text: 'Get a jar to silver (5 catches)', need: 1, pts: 60, have: function (c) { return c.silver; } },
+    { id: 'places', text: 'Catch the same weather in 3 places', need: 3, pts: 50, have: function (c) { return c.places; } },
+    { id: 'an1', grp: 'animals', text: 'Scan your first animal', need: 1, pts: 30, have: function (c) { return c.an; } },
+    { id: 'w12', text: 'Get 12 kinds of weather', need: 12, pts: 120, have: function (c) { return c.jars; } },
+    { id: 'frost1', text: 'Catch something snowy or icy', need: 1, pts: 75, have: row('frost') },
+    { id: 'storm1', text: 'Catch a stormy jar', need: 1, pts: 100, have: row('storm') },
+    { id: 'wonder', text: 'Catch a Sky Wonder', need: 1, pts: 100, have: row('wonder') },
+    { id: 'star5', text: 'Catch some 5-star weather', need: 1, pts: 100, have: function (c) { return c.star5; } },
+    { id: 'var12', text: 'Find 12 variants', need: 12, pts: 120, have: function (c) { return c.vars; } },
+    { id: 'an5', grp: 'animals', text: 'Scan 5 kinds of animal', need: 5, pts: 80, have: function (c) { return c.an; } },
+    { id: 'home2', grp: 'animals', text: 'Find an animal’s second home', need: 2, pts: 40, have: function (c) { return c.homes; } },
+    { id: 'hop25', grp: 'games', text: 'Hop 25 in Weather Hop', need: 25, pts: 60, have: function (c) { return c.hopS; } },
+    { id: 'boss10', grp: 'games', text: 'Beat the first Hide & seek boss', need: 1, pts: 100, have: function (c) { return c.boss10; } },
+    { id: 'err10', text: 'Do 10 errands', need: 10, pts: 150, have: function (c) { return c.errands; } },
+    { id: 'streak7', text: 'Do errands 7 days in a row', need: 7, pts: 200, have: function (c) { return c.streak; } },
+    { id: 'gold', text: 'Get a jar to gold (15 catches)', need: 1, pts: 150, have: function (c) { return c.gold; } },
+    { id: 'row', text: 'Fill a whole shelf', need: 1, pts: 300, have: function (c) { return c.full; } },
+    { id: 'w25', text: 'Get 25 kinds of weather', need: 25, pts: 250, have: function (c) { return c.jars; } },
+    { id: 'an12', grp: 'animals', text: 'Scan 12 kinds of animal', need: 12, pts: 160, have: function (c) { return c.an; } },
+    { id: 'hopd2', grp: 'games', text: 'Reach Day 2 in Weather Hop', need: 2, pts: 120, have: function (c) { return c.hopD; } },
+    { id: 'hop100', grp: 'games', text: 'Hop 100 in Weather Hop', need: 100, pts: 200, have: function (c) { return c.hopS; } },
+    { id: 'boss30', grp: 'games', text: 'Beat the level 30 boss in Hide & seek', need: 1, pts: 300, have: function (c) { return c.boss30; } },
+    { id: 'w40', text: 'Get 40 kinds of weather', need: 40, pts: 400, have: function (c) { return c.jars; } }
+  ];
+  function goalOpen(g) { return !g.grp || !!S.open[g.grp]; }
+  /* ticks off anything finished. quiet: no points or toast (things done before 1.0) */
+  function checkGoals(quiet) {
+    var c = null, done = [];
+    GOALS.forEach(function (g) {
+      if (S.goals[g.id] || !goalOpen(g)) return;
+      c = c || goalCtx();
+      if (g.have(c) >= g.need) { S.goals[g.id] = Date.now(); done.push(g); }
+    });
+    if (!done.length) return;
+    var before = RU.levelFor(S.points), pts = 0;
+    if (!quiet) done.forEach(function (g) { pts += g.pts; });
+    S.points += pts;
+    if (pts) addLog('Done: ' + done.map(function (g) { return g.text; }).join(', ') + ' (+' + pts + ')');
+    save();
+    if (quiet) return;
+    var after = RU.levelFor(S.points);
+    toast('Done: ' + done[0].text + (done.length > 1 ? ', and ' + (done.length - 1) + ' more' : '') + '. +' + pts + ' points' + (after > before ? '. Level ' + after + '!' : '.'));
+    sfx(after > before ? 'level' : 'reward');
+  }
+  function goalLine(g, c, done) {
+    var have = Math.min(g.need, g.have(c));
+    return '<li class="td-item' + (done ? ' done' : '') + '"><span class="td-t">' + (done ? icon('check', 15) : '') + esc(g.text) + '</span>' +
+      (done ? '<span class="td-n">Done</span>' : '<span class="td-n">' + (g.need > 1 ? have + ' of ' + g.need + ' · ' : '') + '+' + g.pts + '</span>' +
+        (g.need > 1 ? '<span class="td-bar" aria-hidden="true"><i style="width:' + Math.round(have / g.need * 100) + '%"></i></span>' : '')) + '</li>';
+  }
+  function renderTodo() {
+    var el = $('todo');
+    if (!el) return;
+    var c = goalCtx();
+    var open = GOALS.filter(function (g) { return goalOpen(g) && !S.goals[g.id]; });
+    if (!S.onboarded || !open.length) { el.hidden = true; return; }
+    open = open.map(function (g, i) { return { g: g, f: Math.min(1, g.have(c) / g.need), i: i }; }).sort(function (a, b) { return b.f - a.f || a.i - b.i; }).slice(0, 3);
+    var n = GOALS.filter(function (g) { return S.goals[g.id]; }).length;
+    var html = '<div class="er-head"><span class="er-label">Things to do</span><button type="button" class="link-btn" id="todo-all">See all ' + n + ' of ' + GOALS.length + ' done</button></div>' +
+      '<ul class="td-list">' + open.map(function (x) { return goalLine(x.g, c, false); }).join('') + '</ul>';
+    el.hidden = false;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+  function openTodo() {
+    var c = goalCtx(), list = GOALS.filter(goalOpen);
+    var undone = list.filter(function (g) { return !S.goals[g.id]; }), done = list.filter(function (g) { return S.goals[g.id]; });
+    var later = GOALS.filter(function (g) { return !goalOpen(g); }).length;
+    showInfo({ label: 'Things to do', title: done.length + ' of ' + GOALS.length + ' done',
+      body: '<ul class="td-list">' + undone.map(function (g) { return goalLine(g, c, false); }).join('') + done.map(function (g) { return goalLine(g, c, true); }).join('') + '</ul>' +
+        (later ? '<p class="muted">' + later + ' more open up with animals and the games.</p>' : '') });
+  }
+
+  /* ---------- the weather map: the next few hours, the areas around you, and what's coming ---------- */
+  function segAt(t) { for (var i = 0; i < R.coming.length; i++) if (R.coming[i].from <= t && R.coming[i].to > t) return R.coming[i]; return null; }
+  function hoursHtml() {
+    var hrs = (R.wx && R.wx.here && R.wx.here.hourly ? R.wx.here.hourly : []).filter(function (h) { return h.t > now() + 30 * MIN; });
+    var picks = [{ t: now(), temp: R.reading ? R.reading.temp : undefined, now: true }];
+    [0, 1, 2, 4].forEach(function (i) { if (hrs[i]) picks.push(hrs[i]); });
+    return picks.map(function (h) {
+      var sg = h.now ? { id: R.cls && R.cls.headline ? R.cls.headline : 'quiet' } : segAt(h.t - 1) || { id: 'quiet' };
+      return '<span class="hr' + (h.now ? ' now' : '') + '"><span class="hr-t">' + (h.now ? 'Now' : clock12(h.t)) + '</span>' + icon(sg.id, 24) + '<span class="hr-c">' + (typeof h.temp === 'number' ? Math.round(h.temp) + '°' : '') + '</span></span>';
+    }).join('');
+  }
+  function nearbyHtml() {
+    var L = RU.levelFor(S.points);
+    if (!RU.unlocked('nearby', L)) return '<p class="muted">' + icon('lock', 14) + ' The weather in the areas around you shows here from Level 5.</p>';
+    if (!R.area || !R.wx || !R.wx.cells) return '<p class="muted">Nearby weather appears once the weather has loaded.</p>';
+    var cellById = {}, rareNote = [];
+    R.wx.cells.forEach(function (c) { cellById[c.id] = c; });
+    var html = RU.neighbours(R.area).map(function (c) {
+      var id;
+      if (c.here) id = R.cls ? R.cls.headline : null;
+      else {
+        var cc = classifyCell(cellById[c.id], R.ctx || {});
+        id = cc ? cc.headline : null;
+        if (id && RU.rank(id) >= 3) rareNote.push(liveName(id) + ' to the ' + c.dir.toLowerCase());
+      }
+      var t = id ? T(id) : null, rare = id && RU.rank(id) >= 3;
+      return '<div class="g9' + (c.here ? ' here' : '') + (rare ? ' rare' : '') + '"><span class="g9-dir">' + (c.here ? 'You' : esc(c.dir)) + '</span>' +
+        (t ? '<span class="rc-' + t.r + '">' + icon(id, 20) + '</span><span class="g9-name">' + esc(liveName(id)) + '</span>' : '<span class="g9-name">' + (cellById[c.id] || c.here ? 'Quiet' : 'No data') + '</span>') + '</div>';
+    }).join('');
+    return '<div class="grid9">' + html + '</div><p class="near-note">' + (rareNote.length ? 'Rare nearby: ' + esc(rareNote.join(', ')) + '. Each area is about 5 km across.' : 'Nothing rare in the areas around you right now.') + '</p>';
+  }
+  function comingHtml() {
+    var L = RU.levelFor(S.points);
+    if (!RU.unlocked('comingup', L)) return '<p class="muted">' + icon('lock', 14) + ' The rare weather forecast for the next two days shows here from Level 10.</p>';
+    if (!R.coming.length) return '<p class="muted">The forecast appears once the weather has loaded.</p>';
+    var rare = R.coming.filter(function (s) { return s.id !== 'quiet' && RU.rank(s.id) >= 3 && s.from > now() - HOUR; });
+    var rows = rare.length ? rare.slice(0, 6) : R.coming.slice(0, 5);
+    return (rare.length ? '' : '<p class="muted">Nothing rare forecast in the next two days. Here’s what’s coming:</p>') + '<ul class="timeline">' + rows.map(function (s) {
+      var t = s.id === 'quiet' ? null : T(s.id);
+      return '<li><span class="tl-when">' + esc(s.from <= now() ? 'Now' : whenLabel(s.from)) + '</span><span class="tl-what">' + (t ? '<span class="rc-' + t.r + '">' + icon(s.id, 18) + '</span>' + esc(segName(s)) : icon('quiet', 18) + 'Quiet night') + '</span>' +
+        (t ? '<span class="tl-r rc-' + t.r + '">' + rlabel(s.id) + '</span>' : '<span></span>') + '</li>';
+    }).join('') + '</ul>';
+  }
+  function planText() {
+    var head = R.cls && R.cls.headline;
+    if (head && RU.catchable(T(head)) && !(S.book[head] && S.book[head].n)) return liveName(head) + ' is here now, and you haven’t got that jar yet. Catch it!';
+    for (var i = 0; i < R.coming.length; i++) {
+      var s = R.coming[i];
+      if (s.id === 'quiet' || s.from <= now() || !T(s.id) || !RU.catchable(T(s.id))) continue;
+      if (!(S.book[s.id] && S.book[s.id].n)) return segName(s) + ' is forecast here ' + whenLabel(s.from).replace(/^(Today|Tonight|Tomorrow night|Tomorrow)/, function (m) { return m.toLowerCase(); }).replace(/ (\d\d:\d\d)$/, ' at $1') + '. You haven’t got that jar yet.';
+    }
+    return 'Nothing new is forecast here in the next two days, but every catch is a new mystery jar.';
+  }
+  function openMap() {
+    if (!R.wx || !R.cls) { toast('The map appears once the weather has loaded.'); return; }
+    var d = dayFor(R.wx.here.daily, now());
+    showInfo({
+      label: 'Weather map', title: placeLong(),
+      body: '<div class="hours">' + hoursHtml() + '</div>' +
+        (d && d.sunset ? '<p class="muted">' + (now() < d.sunset ? 'Sunset ' + clock12(d.sunset) + ' today.' : 'Sunrise ' + clock12(d.sunrise + 24 * HOUR) + ' tomorrow.') + ' Areas are about 5 km across.</p>' : '') +
+        '<div class="map-plan"><span class="er-label">Plan a catch</span><p>' + esc(planText()) + '</p></div>' +
+        '<h3 class="h2">Around you</h3>' + nearbyHtml() +
+        '<h3 class="h2">Rare weather coming</h3>' + comingHtml()
+    });
+  }
+
+  /* ---------- lamplight: after sunset where you are, the cottage goes dusky and the lamps come on ---------- */
+  function isNight() {
+    if (R.reading && typeof R.reading.isDay === 'boolean') return !R.reading.isDay;
+    var h = new Date(now()).getHours();
+    return h < 7 || h >= 17;
+  }
+  function applyDusk() {
+    var on = S.lamp !== false && isNight(), root = document.documentElement;
+    if (root.classList.contains('dusk') === on) return;
+    root.classList.toggle('dusk', on);
+    var m = $('theme-color');
+    if (m) m.setAttribute('content', on ? '#231C2B' : '#F5EEE1');
+    if (R.tab === 'shelf') requestAnimationFrame(function () { drawShelf(2, true); });
+    if (R.tab === 'animals') renderAnimals();
+  }
+  function renderLamp() {
+    var b = $('lamp-btn');
+    if (!b) return;
+    b.setAttribute('aria-checked', S.lamp !== false ? 'true' : 'false');
+  }
+  function toggleLamp() { S.lamp = S.lamp === false; save(); renderLamp(); applyDusk(); sfx('clink'); }
+
+  /* ---------- level up: what the new level brings for the cottage ---------- */
+  function levelGains(from, to) {
+    var out = [];
+    for (var L = from + 1; L <= to; L++) {
+      var rm = roomAt(L);
+      if (rm) out.push({ kind: 'room', text: rm.name.replace(/^The /, 'A new room: the ') });
+      decorAt(L).forEach(function (d) { out.push({ kind: 'decor', text: decorLabel(d.cat, d.it), cat: d.cat, it: d.it }); });
+      RU.UNLOCKS.forEach(function (u) { if (u.level === L) out.push({ kind: 'unlock', text: u.name + ', on the weather map' }); });
+      RU.jarLooksAt(L).forEach(function (lk) { out.push({ kind: 'jar', text: lk.name + ' jar look' }); });
+    }
+    return out;
+  }
+  function showLevelUp(r) {
+    var L = r.lvl, gains = levelGains(r.from, L), deco = gains.filter(function (g) { return g.kind === 'decor'; })[0], nx = nextUnlock();
+    var body = '<div class="lv-house">' + houseSvg(L, 200) + '</div>' +
+      (gains.length ? '<ul class="lv-gains">' + gains.map(function (g) { return '<li>' + (g.kind === 'decor' ? swatch(g.cat, g.it.id) : '<span class="lv-ic">' + icon(g.kind === 'room' ? 'star' : g.kind === 'unlock' ? 'sun' : 'check', 18) + '</span>') + '<span>' + esc(g.text) + '</span></li>'; }).join('') + '</ul>' : '') +
+      '<p class="muted">' + esc(RU.titleFor(L)) + '. ' + (nx ? 'Next, at Level ' + nx.L + ': ' + nx.text + '.' : '') + '</p>';
+    var acts = [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }];
+    if (deco) acts.push({ label: deco.cat === 'wall' ? 'Put the wallpaper up' : 'Put it in', primary: true, fn: function () { putUp(deco.cat, deco.it); } });
+    else acts[0].primary = true;
+    showInfo({ label: 'Level up', labelClass: 'rc-rare', title: 'Level ' + L + (roomAt(L) ? ': your cottage grew' : ''), body: body, actions: acts });
+    confetti(40);
+    sfx('level');
   }
 
   /* ---------- animals ----------
@@ -2077,7 +2617,8 @@
         secIcon(r.id, 16) + '<span>' + esc(r.name) + '</span><span class="rchip-n">' + row.have + '/' + row.need + '</span></button>';
     }).join('');
     var box = $('an-shelves');
-    box.className = 'shelves cabinet wood-' + S.style.wood + ' lights-' + S.style.lights;
+    box.className = 'shelves cabinet garden-wall s-' + season() + ' wood-' + S.style.wood + ' lights-' + S.style.lights;
+    if ($('garden-pic')) $('garden-pic').innerHTML = gardenSvg();
     box.innerHTML = AN.ROWS.map(function (r, i) {
       var row = prog.rows[i];
       return '<section class="shelf-sec" id="arow-' + r.id + '"><div class="shelf plain"><span class="sec-wash w-' + r.id + '" aria-hidden="true"></span>' + lightsFor(S.style.lights) +
@@ -2208,6 +2749,7 @@
     setActions('c-actions', [{ label: 'Scan an animal', fn: function () { openScan(); } }, { label: 'Close', primary: true, fn: closeSheet }]);
     openSheet();
     centerStrip();
+    if (n) sfx('janimal');
   }
   /* a new catch, opened: the reel spins through its homes at their real odds and lands on this one */
   function revealAnimal(r) {
@@ -2222,7 +2764,6 @@
     setAnimalPill(id);
     var pts = '+' + r.pts + ' points' + (r.again ? ' · a fifth, as it’s not your first today' : '');
     if (r.rowDone) pts += ' · +' + AN.ROW_BONUS + ' for filling the ' + AN.rowName(r.rowDone) + ' row!';
-    if (r.lvUp) pts += ' · Level ' + r.lvUp + '! ' + unlockText(r.lvUp);
     $('c-points').textContent = pts;
     $('c-line').textContent = r.isNew ? 'It’s moved into its everyday home, the ' + AN.home(id, 'h1').name + '. Catch it again to find its other homes.' : t.line;
     $('c-stats').textContent = r.isNew ? 'First one on your animal shelf.' : '×' + r.n + ' · ' + homesFound(e) + ' of 5 homes';
@@ -2262,7 +2803,7 @@
         during: function () { setHome(id, null); }
       });
     } else land();
-    if (r.lvUp) { sfx('level'); toast('Level ' + r.lvUp + '! ' + unlockText(r.lvUp)); }
+
   }
 
   /* ---------- scanning an animal ----------
@@ -2302,7 +2843,7 @@
   }
   function offerDownload() {
     $('s-title').textContent = 'The animal spotter';
-    scanMsg('To recognise animals, Weather Catch keeps an animal spotter on your phone. It’s a one-time download of about 88 MB, so Wi-Fi is best. After that it works with no signal, and photos never leave your phone.');
+    scanMsg('To recognise animals, Jarful keeps an animal spotter on your phone. It’s a one-time download of about 88 MB, so Wi-Fi is best. After that it works with no signal, and photos never leave your phone.');
     setActions('s-actions', [{ label: 'Not now', fn: closeSheet }, { label: 'Download', primary: true, fn: downloadSpotter }]);
   }
   function downloadSpotter() {
@@ -2349,7 +2890,7 @@
     }, function (err) {
       if (R.view !== 'scan') return;
       var blocked = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-      camProblem(blocked ? 'Weather Catch needs the camera to scan animals. Allow camera access for this site in your browser’s settings, then try again.' : 'The camera didn’t start. Close anything else using it and try again.');
+      camProblem(blocked ? 'Jarful needs the camera to scan animals. Allow camera access for this site in your browser’s settings, then try again.' : 'The camera didn’t start. Close anything else using it and try again.');
     });
   }
   function camProblem(text) {
@@ -2668,7 +3209,8 @@
     else if (!K1.bonus && isBoss(S.seek.lv)) msg += ' Next up: the boss!';
     $('k-msg').textContent = msg;
     var after = RU.levelFor(S.points);
-    if (after > before) { addLog('Level ' + after + '!'); sfx('level'); toast('Level ' + after + '! ' + unlockText(after)); }
+    if (after > before) { addLog('Level ' + after + '!'); sfx('level'); toast('Level ' + after + '! Something new for your cottage: see Decorate.'); }
+    errandToast('seek');
     seekPath();
     seekActions();
     seekFx();
@@ -2771,9 +3313,8 @@
     var b = $('sound-btn');
     if (!b) return;
     var on = S.sound !== false;
-    b.textContent = on ? 'Turn sounds off' : 'Turn sounds on';
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    $('sound-text').textContent = on ? 'Sounds are on: chimes when you catch, clinks as jars land, and game sounds. They follow your phone’s silent switch where it allows.' : 'Sounds are off.';
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    $('sound-text').textContent = on ? 'Chimes when you catch, jars you can hear, and game sounds. They follow your phone’s silent switch where it allows.' : 'Sounds are off.';
   }
   function toggleSound() {
     S.sound = S.sound === false;
@@ -2826,7 +3367,7 @@
     $('hop-ck').hidden = true;
     var list = hopCaught(), grid = $('hop-grid');
     grid.innerHTML = '';
-    $('hop-pick-sub').textContent = list.length ? 'Play as one of your animals. Each one keeps its own best score.' : 'Catch an animal first: scan one with your camera in the Animals tab, then come back and play as it.';
+    $('hop-pick-sub').textContent = list.length ? 'Play as one of your animals. Each one keeps its own best score.' : 'Catch an animal first: scan one with your camera in your Cottage’s garden, then come back and play as it.';
     list.forEach(function (t) {
       var b = S.hop.best[t.id], btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'hop-pet';
@@ -2897,6 +3438,7 @@
     if ((H.reached.d - 1) * 5 + H.reached.g > (b.d - 1) * 5 + b.g) { b.d = H.reached.d; b.g = H.reached.g; }
     S.hop.best[id] = b;
     save();
+    if (e.score >= 1) errandToast('hop');
     var cause = e.cause === 'car' || e.cause === 'roller' ? 'Hit by ' + (WC.hop.NAMES[e.kind] || 'a car') + '!' : e.cause === 'caught' ? e.caught : HOP_WORDS[e.cause] || 'Out!';
     if (e.cause === 'water' && WC.hop.themeFor(id) === 'coast') cause = 'Splash! Into the sea.';
     $('hop-cause').textContent = cause;
@@ -2940,7 +3482,8 @@
      Share button opens, so the share menu can open straight away when the button is tapped. */
 
   var SHARE_W = 1080, SHARE_H = 1350;
-  var INK_R = { common: '#5B647F', uncommon: '#1F7A5C', rare: '#1D5FBF', epic: '#7A3FC2', legendary: '#915500' };
+  var INK_R = { common: '#6E5F63', uncommon: '#4E6B40', rare: '#2F5E9E', epic: '#6B4A6E', legendary: '#9A6408' };
+  var PAPER_LOOK = { glass: 'rgba(47,36,51,0.38)', q: '#6E5F63', veil: 'rgba(234,219,192,0.72)' };
   function appUrl() { return location.href.split(/[?#]/)[0]; }
   function dateLong(t) { return new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + hm(t); }
   function detailLine(rec) {
@@ -2975,7 +3518,7 @@
   }
   function fontsReady() {
     if (!document.fonts || !document.fonts.load) return Promise.resolve();
-    return Promise.all([document.fonts.load('800 80px Archivo'), document.fonts.load('500 34px Archivo'), document.fonts.load('600 26px "IBM Plex Mono"')]).catch(function () {});
+    return Promise.all([document.fonts.load('700 80px Fraunces'), document.fonts.load('700 34px Nunito'), document.fonts.load('800 26px Nunito')]).catch(function () {});
   }
   function fitText(ctx, text, weight, size, family, maxW) {
     for (var s = size; s > 18; s -= 2) {
@@ -2984,7 +3527,7 @@
     }
     return 18;
   }
-  var DISPLAY = 'Archivo, "Arial Narrow", Arial, sans-serif', MONO = '"IBM Plex Mono", Menlo, monospace';
+  var DISPLAY = 'Fraunces, Georgia, serif', MONO = 'Nunito, "Trebuchet MS", sans-serif';
   function makeShareCard(id, rec) {
     var t = T(id), e = S.book[id];
     return Promise.all([fontsReady(), loadPhoto((rec && rec.photo) || e.photo)]).then(function (res) {
@@ -2993,19 +3536,19 @@
       cv.height = SHARE_H;
       var ctx = cv.getContext('2d');
       var bg = ctx.createLinearGradient(0, 0, 0, SHARE_H);
-      bg.addColorStop(0, '#0B1020');
-      bg.addColorStop(1, '#1B2449');
+      bg.addColorStop(0, '#F5EEE1');
+      bg.addColorStop(1, '#EADBC0');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, SHARE_W, SHARE_H);
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#EEF2FA';
-      ctx.font = '800 52px ' + DISPLAY;
-      ctx.fillText('FRZFRM', 64, 104);
+      ctx.fillStyle = '#2F2433';
+      ctx.font = '700 60px ' + DISPLAY;
+      ctx.fillText('Jarful', 64, 108);
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#9AA6C2';
-      ctx.font = '600 24px ' + MONO;
-      ctx.fillText('WEATHER CATCH', SHARE_W - 64, 100);
+      ctx.fillStyle = '#6E5F63';
+      ctx.font = '800 26px ' + MONO;
+      ctx.fillText('Wild weather. Wild animals.', SHARE_W - 64, 100);
       // the jar, still, as it looks on the shelf
       var jw = 510, jh = 680;
       var jc = document.createElement('canvas');
@@ -3014,21 +3557,25 @@
       var st = jarState(id);
       st.img = res[1] || null;
       st.mark = markOf(id, rec && rec.v, rec && rec.seed, rec && rec.power);
-      SKY.jar(jc.getContext('2d'), jw, jh, st, stillTime(id), DARK_LOOK);
+      SKY.jar(jc.getContext('2d'), jw, jh, st, stillTime(id), PAPER_LOOK);
       ctx.drawImage(jc, (SHARE_W - jw) / 2, 150);
       // the label
       var lx = 60, ly = 862, lw = SHARE_W - 120, lh = 400, pad = 48, maxW = lw - pad * 2;
       ctx.save();
       SKY.roundRect(ctx, lx, ly, lw, lh, 28);
       ctx.clip();
-      ctx.fillStyle = '#F3EEE7';
+      ctx.fillStyle = '#FFFBF3';
       ctx.fillRect(lx, ly, lw, lh);
       ctx.fillStyle = INK_R[t.r];
       ctx.fillRect(lx, ly, lw, 12);
       ctx.restore();
+      ctx.save();
+      ctx.setLineDash([12, 9]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(90,65,38,.3)';
+      SKY.roundRect(ctx, lx + 14, ly + 26, lw - 28, lh - 40, 18); ctx.stroke();
+      ctx.restore();
       ctx.textAlign = 'left';
       var y = ly + pad + 66;
-      ctx.fillStyle = '#121933';
+      ctx.fillStyle = '#2F2433';
       var title = recName(id, rec);
       fitText(ctx, title, '800', 76, DISPLAY, maxW);
       ctx.fillText(title, lx + pad, y);
@@ -3044,13 +3591,13 @@
       var lines = [where, rec && rec.t ? dateLong(rec.t) : '', sg ? starsText(sg.stars) + '  ' + RU.strengthText(sg) : rec ? detailLine(rec) : ''].filter(Boolean);
       y += 64;
       lines.forEach(function (line, i) {
-        ctx.fillStyle = i === 0 ? '#121933' : '#4F5878';
-        fitText(ctx, line, i === 0 ? '700' : '500', i === 0 ? 38 : 32, DISPLAY, maxW);
+        ctx.fillStyle = i === 0 ? '#2F2433' : '#5A4126';
+        fitText(ctx, line, i === 0 ? '800' : '700', i === 0 ? 38 : 32, MONO, maxW);
         ctx.fillText(line, lx + pad, y);
         y += i === 0 ? 52 : 46;
       });
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#9AA6C2';
+      ctx.fillStyle = '#6E5F63';
       var foot = appUrl().replace(/^https?:\/\//, '').replace(/\/$/, '');
       fitText(ctx, foot, '500', 24, MONO, SHARE_W - 128);
       ctx.fillText(foot, SHARE_W / 2, SHARE_H - 40);
@@ -3062,7 +3609,7 @@
   function shareText(id, rec) {
     var vr = RU.variant(id, (rec && rec.v) || 'c');
     var sg = rec ? RU.strength(id, rec) : null;
-    return 'Look what I caught' + (rec && rec.place ? ' in ' + rec.place : '') + ': ' + recName(id, rec) + ' (' + rlabel(id) + (vr.id !== 'c' ? ', ' + vr.name + ', ' + vr.odds + ', ' + vr.pct : '') + ')' +
+    return 'Look what I caught in Jarful' + (rec && rec.place ? ', in ' + rec.place : '') + ': ' + recName(id, rec) + ' (' + rlabel(id) + (vr.id !== 'c' ? ', ' + vr.name + ', ' + vr.odds + ', ' + vr.pct : '') + ')' +
       (sg ? ', ' + sg.stars + ' ' + plural(sg.stars, 'star') + ': ' + RU.strengthText(sg) : '') + '. Catch the weather where you are: ' + appUrl();
   }
   /* rec: the catch to share. Without one, the newest */
@@ -3080,7 +3627,7 @@
     if (!s) return;
     function go(blob) {
       var file = null;
-      try { file = new File([blob], 'frzfrm-' + s.id + '.png', { type: 'image/png' }); } catch (e) {}
+      try { file = new File([blob], 'jarful-' + s.id + '.png', { type: 'image/png' }); } catch (e) {}
       if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
         navigator.share({ files: [file], title: T(s.id).name, text: shareText(s.id, s.rec) }).catch(function (err) {
           if (!err || err.name !== 'AbortError') sharePreview(blob, then);
@@ -3107,6 +3654,7 @@
   function renderMore() {
     $('version').textContent = VERSION;
     renderSound();
+    renderLamp();
     renderPhotosCard();
     var text = $('install-text'), btn = $('install-btn');
     if (isStandalone()) { text.textContent = 'You’re using it from your home screen. Your jars are safest here.'; btn.hidden = true; }
@@ -3117,16 +3665,20 @@
 
   /* ---------- tabs ---------- */
 
+  var NAV_FOR = { catch: 'nav-catch', shelf: 'nav-cottage', animals: 'nav-cottage', play: 'nav-play', more: '' };
   function selectTab(tab) {
-    if (tab === 'animals' && !S.open.animals) tab = 'catch';
-    if (tab === 'animals' && S.newTab === 'animals') { S.newTab = ''; save(); }
+    if (tab === 'animals' && !S.open.animals) tab = 'shelf';
+    if (tab === 'play' && !S.open.games) tab = 'catch';
+    if ((tab === 'animals' && S.newTab === 'animals') || (tab === 'play' && S.newTab === 'play')) { S.newTab = ''; save(); }
+    if (tab !== 'more') R.backTab = tab;
+    if (tab === 'shelf' || tab === 'animals') R.cottageView = tab;
     var changed = R.tab !== tab;
     R.tab = tab;
-    ['catch', 'shelf', 'animals', 'more'].forEach(function (k) {
-      if (!$('panel-' + k)) return;
-      $('panel-' + k).hidden = k !== tab;
-      if (k === tab) $('nav-' + k).setAttribute('aria-current', 'page');
-      else $('nav-' + k).removeAttribute('aria-current');
+    ['catch', 'shelf', 'animals', 'play', 'more'].forEach(function (k) { if ($('panel-' + k)) $('panel-' + k).hidden = k !== tab; });
+    ['nav-catch', 'nav-cottage', 'nav-play'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      if (id === NAV_FOR[tab]) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (tab === 'shelf') renderShelf();
     if (tab === 'animals') renderAnimals();
@@ -3136,6 +3688,16 @@
     var pn = $('panel-' + tab);
     if (changed && pn && !reduce) { pn.classList.remove('enter'); void pn.offsetWidth; pn.classList.add('enter'); }
     kick();
+  }
+  /* Play: the two games, with your records */
+  function renderPlay() {
+    seekNote();
+    hopNote();
+    var best = 0;
+    Object.keys(S.hop.best).forEach(function (id) { best = Math.max(best, S.hop.best[id].s || 0); });
+    var hc = $('hop-best-chip'), sc = $('seek-chip');
+    if (hc) { hc.hidden = !best; hc.textContent = 'Best ' + best; }
+    if (sc) { sc.hidden = false; sc.textContent = S.seek.lv > LV.length ? 'All done' : 'Level ' + S.seek.lv; }
   }
 
   /* ---------- the sheet ---------- */
@@ -3553,12 +4115,17 @@
   }
   /* after jars go on the shelf: any shelf rewards they've earned follow the jar cards */
   function afterAward(list, before) {
+    // the catch might finish today's errand
+    var er = null;
+    list.forEach(function (r) { var x = r.animal ? errandHit('animal') : r.id ? errandHit('w', r.id) : null; if (x) er = x; });
     var cards = list.concat(claimRewards());
     if (S.oldJars) { cards.push({ oldJars: S.oldJars }); S.oldJars = null; }
+    if (er) cards.push({ errand: er });
     var after = RU.levelFor(S.points);
     if (after > before && cards.length) {
       cards[cards.length - 1].lvUp = after;
       addLog('Level ' + after + '!');
+      cards.push({ lvl: after, from: before });
     }
     var opened = newlyOpen();
     if (opened.length) cards.push({ unlock: opened });
@@ -3579,11 +4146,11 @@
       '<p>Scan real animals with your camera to catch them in jars, like your weather. Each one has five homes to find.</p>';
     if (gm) body += (an ? '' : '<div class="unlock-art unlock-games" aria-hidden="true"><span>' + GAME_ICONS.seek + '</span><span>' + GAME_ICONS.hop + '</span></div>') +
       '<p><strong>Hide &amp; seek:</strong> find the animal hiding in a busy picture.</p><p><strong>Weather Hop:</strong> hop your animals across roads and rivers through a day of weather.</p>';
-    body += '<p class="muted">' + (an ? 'Find ' + (gm ? 'them' : 'it') + ' in the new Animals tab.' : 'Both are in the Animals tab.') + '</p>';
+    body += '<p class="muted">' + (an ? 'Your animals live in the garden, in your Cottage.' + (gm ? ' The games are in the new Play tab.' : '') : 'Both are in the new Play tab.') + '</p>';
     showInfo({
       label: 'Now open', labelClass: 'rc-rare', title: an && gm ? 'Animals, and two games' : an ? 'Animals' : 'Two animal games',
       body: body,
-      actions: [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }, { label: 'Take a look', primary: true, fn: function () { closeSheet(); selectTab('animals'); } }]
+      actions: [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }, { label: 'Take a look', primary: true, fn: function () { closeSheet(); selectTab(an ? 'animals' : 'play'); } }]
     });
     var box = $('unlock-jars');
     if (box) [['robin', 'h2'], ['fox', 'h3'], ['dog', 'h4']].forEach(function (a) {
@@ -3607,6 +4174,8 @@
     var r = R.queue.shift();
     if (!r) { closeSheet(); return; }
     if (r.reward) { showReward(r); return; }
+    if (r.lvl) { showLevelUp(r); return; }
+    if (r.errand) { showErrandDone(r.errand); return; }
     if (r.unlock) { showUnlock(r.unlock); return; }
     if (r.oldJars) { showOldJars(r); return; }
     if (r.animal) { revealAnimal(r); return; }
@@ -3625,7 +4194,6 @@
     if (r.trip) halves.push('half on a trip');
     if (r.again) halves.push('half as it’s your second today');
     var pts = '+' + r.pts + ' points' + (bonus > 1 ? ' · ×' + bonus + ' for ' + r.sg.stars + ' stars' : '') + (halves.length ? ' · ' + halves.join(', ') : '');
-    if (r.lvUp) pts += ' · Level ' + r.lvUp + '! ' + unlockText(r.lvUp);
     $('c-points').textContent = pts;
     $('c-line').textContent = t.line;
     var stats;
@@ -3667,7 +4235,7 @@
       else if (RU.variantRank(v) >= 1) { try { if (navigator.vibrate) navigator.vibrate(30); } catch (err) {} }
     };
     if (r.v && spinOn()) spinReveal(r, land); else land();
-    if (r.lvUp) { sfx('level'); toast('Level ' + r.lvUp + '! ' + unlockText(r.lvUp)); }
+
   }
   /* how a jar levels up: bronze, silver, gold, then rainbow (RU.TIERS). Every catch counts, and nothing is used up.
      reached: the tier's name when this catch got it there */
@@ -3947,6 +4515,7 @@
     setVariant(id, v, false, !x);
     markStrip(v);
     updateScorch();
+    if (e && e.n) errandToast('variants');
     if (x) {
       prepareShare(id, recFor(e, v));
       setActions('c-actions', [{ label: 'Share', fn: function () { doShare(closeSheet); } }, { label: 'Close', primary: true, fn: closeSheet }]);
@@ -4046,7 +4615,11 @@
     openSheet();
     centerStrip();
     updateScorch();
+    // tap a jar to hear its weather
+    if (n) { jarSound(id); errandToast('jar'); }
   }
+  var JAR_SOUND = { sun: 'jsun', rain: 'jrain', frost: 'jfrost', wind: 'jwind', storm: 'jstorm', mist: 'jmist', wonder: 'jwonder', change: 'jsun' };
+  function jarSound(id) { var t = T(id); sfx(JAR_SOUND[t && t.el] || 'jmist'); }
 
   /* ---------- photo catches ---------- */
 
@@ -4891,7 +5464,16 @@
       var sn = ev.target.closest ? ev.target.closest('[data-seen]') : null;
       if (sn && !sn.disabled && R.area) { beginCatch(sn.getAttribute('data-seen'), 'spotted', wKey(R.area.id, sn.getAttribute('data-seen'))); return; }
       var s = ev.target.closest ? ev.target.closest('[data-style]') : null;
-      if (s && !s.disabled) setStyle(s.getAttribute('data-style'));
+      if (s && !s.disabled) { setStyle(s.getAttribute('data-style')); return; }
+      var dt = ev.target.closest ? ev.target.closest('[data-dtab]') : null;
+      if (dt) { R.decoCat = dt.getAttribute('data-dtab'); redrawDecor(); return; }
+      if (ev.target.closest && ev.target.closest('[data-dstyle]')) { openStyle(); return; }
+      var dc = ev.target.closest ? ev.target.closest('[data-decor]') : null;
+      if (dc) {
+        var pr = dc.getAttribute('data-decor').split(':'), it = decorItem(pr[0], pr[1]);
+        if (!decorOwned(it)) { toast(decorLabel(pr[0], it) + ': ' + decorHow(it) + '.'); return; }
+        if (setDecor(pr[0], pr[1])) redrawDecor();
+      }
     });
     if ($('style-btn')) $('style-btn').addEventListener('click', openStyle);
     if ($('c-vars')) $('c-vars').addEventListener('click', function (ev) {
@@ -4911,9 +5493,19 @@
     $('drive-end').addEventListener('click', endDrive);
     $('lvl').addEventListener('click', openLevels);
     $('nav-catch').addEventListener('click', function () { selectTab('catch'); });
-    $('nav-shelf').addEventListener('click', function () { selectTab('shelf'); });
-    if ($('nav-animals')) $('nav-animals').addEventListener('click', function () { selectTab('animals'); });
-    $('nav-more').addEventListener('click', function () { selectTab('more'); });
+    $('nav-cottage').addEventListener('click', function () { selectTab(R.cottageView === 'animals' && S.open.animals ? 'animals' : 'shelf'); });
+    $('nav-play').addEventListener('click', function () { selectTab('play'); });
+    $('cog').addEventListener('click', function () { selectTab('more'); });
+    $('more-back').addEventListener('click', function () { selectTab(R.backTab || 'catch'); });
+    ['seg-shelves', 'seg-shelves2'].forEach(function (id) { $(id).addEventListener('click', function () { selectTab('shelf'); }); });
+    ['seg-garden', 'seg-garden2'].forEach(function (id) { $(id).addEventListener('click', function () { selectTab('animals'); }); });
+    ['deco-btn', 'deco-btn2'].forEach(function (id) { $(id).addEventListener('click', function () { openDecorate(); }); });
+    $('map-btn').addEventListener('click', openMap);
+    $('scan-out').addEventListener('click', openScan);
+    $('lamp-btn').addEventListener('click', toggleLamp);
+    $('cottage-card').addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('#ck-level')) openLevels(); });
+    $('errand').addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('#er-swap')) swapErrand(); });
+    $('todo').addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('#todo-all')) openTodo(); });
     if ($('lv-tile')) $('lv-tile').addEventListener('click', openLevels);
     if ($('rw-tile')) $('rw-tile').addEventListener('click', openStyle);
     if ($('case-jar')) $('case-jar').addEventListener('click', function () { if (R.caseBest) openDetail(R.caseBest.id, R.caseBest.storm); });
@@ -5083,6 +5675,15 @@
   }
 
   function boot() {
+    // saved before 1.0: things already done are ticked off quietly, and the shelves get the best wallpaper they've earned
+    if (S.upgrade10) {
+      delete S.upgrade10;
+      var best = null;
+      DECOR.wall.items.forEach(function (it) { if (it.lv && decorOwned(it)) best = it; });
+      if (best) S.decor.wall = best.id;
+      checkGoals(true);
+    }
+    applyDusk();
     loadStorms();
     fetchStorms(true);
     openOldJars();
