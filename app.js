@@ -7,7 +7,7 @@
   var WC = window.WC;
   var RU = WC.rules, SKY = WC.sky, AN = WC.animals, SP = WC.spotter, SK = WC.seek, LV = WC.seekLevels || [], ZA = WC.zoo;
   function sfx(n) { if (WC.sfx && S && S.sound !== false) WC.sfx.play(n); }
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var TEST = /[?&]test=1(&|$)/.test(location.search);
   var KEY = 'frzfrm-wc-state-1';
   var WX_KEY = 'frzfrm-wc-weather-1';

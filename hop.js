@@ -11,7 +11,7 @@
   var WC = root.WC = root.WC || {};
   var ZA = WC.zoo, SK = WC.seek, KIT = WC.kit;
   var TAU = Math.PI * 2;
-  var COLS = 9, STAGE_ROWS = 30, START_ROW = 2, HOP_T = 0.12, SLIDE_T = 0.14, BEHIND = 5.4;
+  var COLS = 9, STAGE_ROWS = 30, START_ROW = 2, HOP_T = 0.12, SLIDE_T = 0.14, BEHIND = 5.4, GUST_WARN = 2;
   var XL = -5.5, XR = 14.5, SPAN = XR - XL;
   var SKEW = 0.12, SZ = 0.78, SY = 0.86;
 
@@ -39,7 +39,7 @@
     { id: 'sun', name: 'Sunny midday', car: [1.6, 2.7], gap: [2.2, 4], log: [0.9, 1.5], roadRun: 3, waterRun: 3, mix: [['road', 0.55], ['water', 0.3], ['rail', 0.15]], creep: 0.28, door: '#F5B759', icon: 'sun',
       note: 'Busier roads, rivers to cross on logs, and trains.', caught: 'Too slow: the clouds rolled in over you.' },
     { id: 'wind', name: 'Windy afternoon', car: [1.8, 2.9], gap: [2.1, 3.7], log: [1.2, 1.9], roadRun: 3, waterRun: 3, mix: [['road', 0.5], ['water', 0.32], ['rail', 0.18]], creep: 0.3, door: '#6FB7B0', icon: 'wind',
-      note: 'Gusts push you sideways when the arrows show, and things blow across the grass.', caught: 'The wind blew you away.' },
+      note: 'Gusts push you one square sideways. A sign by you shows which way, two seconds before.', caught: 'The wind blew you away.' },
     { id: 'storm', name: 'Thunderstorm', car: [1.9, 3.0], gap: [2.0, 3.5], log: [1.1, 1.8], roadRun: 3, waterRun: 3, mix: [['road', 0.5], ['water', 0.28], ['rail', 0.22]], creep: 0.32, door: '#4A5878', icon: 'bolt',
       note: 'Lightning strikes where the ground glows. Pylons and trees creak before they fall.', caught: 'The storm caught up with you.' },
     { id: 'night', name: 'Frosty night', car: [1.8, 2.9], gap: [2.2, 3.7], log: [1.0, 1.7], roadRun: 3, waterRun: 2, mix: [['road', 0.55], ['water', 0.25], ['rail', 0.2]], creep: 0.3, door: '#2E3A66', icon: 'moon',
@@ -63,11 +63,10 @@
       roadRun: Math.min(5, st.roadRun + Math.floor((day - 1) / 2)),
       waterRun: Math.min(4, st.waterRun + Math.floor((day - 1) / 3)),
       obst: 0.2 + (stage === 0 && day >= 2 ? 0.08 : 0),
-      ice: stage === 4 ? Math.min(0.32, 0.18 + 0.03 * (day - 1)) : stage === 0 && day >= 2 ? Math.min(0.14, 0.07 * (day - 1)) : 0,
-      roller: stage === 2 ? 0.4 : stage === 3 ? 0.22 : 0,
+      ice: stage === 4 ? Math.min(0.24, 0.16 + 0.02 * (day - 1)) : stage === 0 && day >= 2 ? Math.min(0.12, 0.06 * (day - 1)) : 0,
       fall: stage === 3 ? Math.min(0.6, 0.35 + 0.05 * (day - 1)) : stage === 2 && day >= 2 ? 0.15 : 0,
       creep: st.creep * Math.pow(m, 0.5),
-      gust: stage === 2 ? [4.8 / m, 7.5 / m] : stage === 3 ? [8 / m, 12 / m] : null,
+      gust: stage === 2 ? [Math.max(3.2, 4.8 / m), Math.max(4.5, 7.5 / m)] : stage === 3 ? [Math.max(5, 8 / m), Math.max(7, 12 / m)] : null,
       bolt: stage === 3 ? [2.6 / Math.pow(m, 0.6), 4.2 / Math.pow(m, 0.6)] : null,
       warn: Math.max(0.85, 1.3 - 0.07 * (day - 1)),
       train: [3 / m, 7 / m], trainSpeed: 20 * Math.pow(m, 0.3),
@@ -160,13 +159,55 @@
       for (j = 0; j < after; j++) g.plan.push({ t: 'grass' });
       if (!after) g.plan.push({ t: 'grass' });
     }
+    /* which squares of a row you can get to, coming from the row below. Roads, railways and rivers with logs let you
+       reach any square; lily pads only the ones in line with where you can get to below; on grass you walk sideways
+       round anything in the way (a fallen pylon or tree counts as in the way) */
+    function allCols() { var a = {}; for (var c = 0; c < COLS; c++) a[c] = 1; return a; }
+    function entryFor(r) { var b = rows[r - 1]; return b && b.reach ? b.reach : allCols(); }
+    function isOpen(L, c) { return c >= 0 && c < COLS && !L.blocks[c] && !(L.fall && c >= L.fall.cover[0] && c <= L.fall.cover[1]); }
+    function flood(L, entry) {
+      var got = {}, st = [];
+      for (var e in entry) if (isOpen(L, +e)) { got[e] = 1; st.push(+e); }
+      while (st.length) { var c = st.pop(); [c - 1, c + 1].forEach(function (d) { if (isOpen(L, d) && !got[d]) { got[d] = 1; st.push(d); } }); }
+      return got;
+    }
+    function unblock(L, c) { if (!L.blocks[c]) return; delete L.blocks[c]; L.props = L.props.filter(function (q) { return q.x !== c; }); }
+    function anyKey(o) { for (var k in o) return true; return false; }
+    function setReach(L) {
+      var entry = entryFor(L.r);
+      if (L.t === 'road' || L.t === 'rail' || (L.t === 'water' && !L.pads)) { L.reach = anyKey(entry) ? allCols() : {}; return; }
+      if (L.t === 'water') { L.reach = {}; for (var c in L.pads) if (entry[c]) L.reach[c] = 1; return; }
+      L.reach = flood(L, entry);
+      // nothing to get to: clear the nearest thing in the way
+      if (!anyKey(L.reach)) {
+        var keys = Object.keys(entry).map(Number), pick = keys.indexOf(gen.corridor) >= 0 ? gen.corridor : keys[Math.floor(R() * keys.length)];
+        if (L.fall) delete L.fall;
+        unblock(L, pick); L.reach = flood(L, entry);
+      }
+      // the row before a door: a clear way along to the doorway
+      if (L.approach && !L.reach[gen.gate]) {
+        var near = null;
+        for (var k in L.reach) if (near === null || Math.abs(k - gen.gate) < Math.abs(near - gen.gate)) near = +k;
+        for (var x = Math.min(near, gen.gate); x <= Math.max(near, gen.gate); x++) unblock(L, x);
+        L.reach = flood(L, entry);
+      }
+      // keep the clear line through the grass on a square you can get to
+      if (L.t === 'grass' && !L.reach[gen.corridor]) {
+        var best = null;
+        for (var q in L.reach) if (best === null || Math.abs(q - gen.corridor) < Math.abs(best - gen.corridor)) best = +q;
+        gen.corridor = best;
+      }
+    }
     function makeLane(spec, r, day, stage, prog) {
       var pr = prm(day, stage, prog), L = newLane(r, spec.t, day, stage);
+      if (spec.approach) L.approach = true;
       if (spec.t === 'grass') fillGrass(L, spec, pr);
       else if (spec.t === 'road') fillRoad(L, spec, pr);
       else if (spec.t === 'water') fillWater(L, spec, pr);
       else if (spec.t === 'rail') { L.train = { st: 'wait', t: rr(R, [1.5, 4.5]), x: 0, len: 12 + R() * 6, dir: R() < 0.5 ? 1 : -1, speed: pr.trainSpeed * (0.9 + R() * 0.25), pr: pr }; }
       else if (spec.t === 'door') fillDoor(L);
+      setReach(L);
+      if (spec.t === 'grass') placeIce(L, pr);
       if (spec.t === 'grass' || spec.t === 'door') edgeProps(L);
       if (spec.t !== 'water') gen.padCol = rint(R, 1, 7);
       return L;
@@ -176,22 +217,20 @@
     }
     function fillGrass(L, spec, pr) {
       if (spec.start || spec.clear) return;
-      var keep = {}; keep[gen.corridor] = 1;
+      var keep = {}, entry = entryFor(L.r); keep[gen.corridor] = 1;
       // nothing right in front of a lily pad
       var before = rows[L.r - 1];
       if (before && before.pads) Object.keys(before.pads).forEach(function (c) { keep[c] = 1; });
       if (spec.approach) { keep[gen.gate] = 1; keep[gen.gate + 1] = 1; }
-      // a few things move across in the wind, or a pylon or tree stands by the edge in the storm: then nothing else in the way
-      if (!spec.approach && pr.roller && R() < pr.roller) {
-        L.dir = R() < 0.5 ? 1 : -1; L.speed = rr(R, [1.0, 1.7]) * (0.9 + 0.1 * L.day);
-        fillMovers(L, theme.rollers, [3.2, 6], CARS);
-        L.rolling = true;
-        return;
-      }
+      // a pylon or tree stands by the edge in the storm, and falls across part of the row: then nothing else in the way.
+      // It only goes where it leaves a way on from where you can get to in the row below
       if (!spec.approach && pr.fall && R() < pr.fall) {
         var side = R() < 0.5 ? -1 : 1, n = rint(R, 4, 6);
-        L.fall = { side: side, k: theme.fall[Math.floor(R() * theme.fall.length)], cover: side < 0 ? [0, n - 1] : [COLS - n, COLS - 1], st: 'stand', t: 0 };
-        return;
+        for (var tryS = 0; tryS < 2; tryS++, side = -side) {
+          var cov = side < 0 ? [0, n - 1] : [COLS - n, COLS - 1], ok = false;
+          for (var e in entry) if (+e < cov[0] || +e > cov[1]) ok = true;
+          if (ok) { L.fall = { side: side, k: theme.fall[Math.floor(R() * theme.fall.length)], cover: cov, st: 'stand', t: 0 }; return; }
+        }
       }
       var count = Math.round(COLS * pr.obst * (0.6 + 0.8 * R()));
       for (var i = 0, tries = 0; i < count && tries < 40; tries++) {
@@ -199,7 +238,6 @@
         if (keep[c] || L.blocks[c]) continue;
         L.blocks[c] = 1; L.props.push({ x: c, k: pr.branches && R() < 0.35 ? 'fallen' : pickW(theme.props, R), v: R() }); i++;
       }
-      if (pr.ice) for (c = 0; c < COLS; c++) if (!L.blocks[c] && R() < pr.ice) L.ice[c] = 1;
       if (L.stage === 4 && R() < 0.4) L.lamp = R() < 0.5 ? -0.62 : COLS - 0.38;
       if (R() < 0.3) gen.corridor = clamp(gen.corridor + (R() < 0.5 ? -1 : 1), 0, COLS - 1);
     }
@@ -221,7 +259,18 @@
       var kinds = theme.cars, gap = pr.gap;
       fillMovers(L, kinds, gap, CARS);
       if (L.movers.length < 2) fillMovers(L, kinds, [gap[0], gap[0] + 0.5], CARS);
-      if (pr.ice) for (var c = 0; c < COLS; c++) if (R() < pr.ice * 0.5) L.ice[c] = 1;
+      placeIce(L, { ice: pr.ice * 0.5 });
+    }
+    /* icy squares: one on its own, never next to another icy square, in its row or the rows either side, so a slide
+       is only ever one square, and onto a square that isn't icy */
+    function placeIce(L, pr) {
+      if (!pr.ice) return;
+      var below = rows[L.r - 1], bi = below && below.ice ? below.ice : {};
+      for (var c = 0; c < COLS; c++) {
+        if (L.blocks[c] || L.ice[c - 1] || bi[c - 1] || bi[c] || bi[c + 1]) continue;
+        if (L.t === 'grass' && (!L.reach[c] || c === gen.corridor)) continue;
+        if (R() < pr.ice) L.ice[c] = 1;
+      }
     }
     function fillWater(L, spec, pr) {
       var prev = rows[L.r - 1];
@@ -274,6 +323,7 @@
         if (tx < -0.3 || tx > COLS - 0.7) { if (!slide) p.bump = 1; return false; }
         if (slide && dr) return false; // never slide into a river
       }
+      if (slide && dr && L.t !== from.t) return false; // nor off the grass onto a road or railway
       p.fx = p.x; p.fr = p.r; p.tx = tx; p.tr = tr; p.t = 0; p.hop = true; p.slide = slide; p.dir = [dx, dr];
       p.log = null;
       if (!slide) snd('hop');
@@ -297,7 +347,7 @@
         if (o.onStage) o.onStage({ day: G.day, stage: G.stage, name: STAGES[G.stage].name, note: newDay ? dayNote(G.day) : STAGES[G.stage].note, newDay: newDay, icon: STAGES[G.stage].icon });
       }
       // ice: keep going the same way
-      if (solid(L) && L.ice[Math.round(p.x)] && p.dir && p.slide < 3) {
+      if (solid(L) && L.ice[Math.round(p.x)] && p.dir && p.slide < 1) {
         var d = p.dir, n = p.slide;
         if (tryHop(d[0], d[1], n + 1)) { snd('slide'); return; }
       }
@@ -432,9 +482,16 @@
         return !(b.hit && b.t <= 0);
       });
       G.scorch = G.scorch.filter(function (s) { s.t -= dt; return s.t > 0; });
-      // gusts: arrows and wind lines first, then a push one square sideways
+      // gusts: two seconds of warning first (a sign by you with an arrow and a ring running down, arrows across the
+      // top and a whoosh), then a push one square sideways. Never one straight after another
       if (pr.gust && G.started && p.alive) {
-        if (!G.gust) { G.gustT -= dt; if (G.gustT <= 0) { G.gust = { dir: R() < 0.5 ? -1 : 1, t: 1.1, st: 'warn' }; snd('gust'); } }
+        if (!G.gust) {
+          G.gustT -= dt;
+          if (G.gustT <= 0) {
+            G.gust = { dir: R() < 0.5 ? -1 : 1, t: GUST_WARN, st: 'warn' }; snd('gust');
+            try { if (root.navigator && navigator.vibrate) navigator.vibrate([40, 60, 40]); } catch (e) {}
+          }
+        }
         else {
           G.gust.t -= dt;
           if (G.gust.st === 'warn' && G.gust.t <= 0) {
@@ -443,7 +500,7 @@
             if (!p.log && L.t !== 'water') { if (p.hop) p.push = G.gust.dir; else tryHop(G.gust.dir, 0, 1); }
           } else if (G.gust.st === 'blow' && G.gust.t <= 0) { G.gust = null; G.gustT = rr(R, pr.gust); }
         }
-      } else if (!pr.gust) G.gust = null;
+      } else if (!pr.gust) { G.gust = null; G.gustT = 4; }
     }
     function spawnBolt(pr) {
       for (var tries = 0; tries < 12; tries++) {
@@ -1220,6 +1277,22 @@
         ctx.drawImage(dk, 0, 0, dw * 2, dh * 2);
       }
     }
+    /* the gust sign: a round sign above your animal with an arrow the way you'll be pushed, and a ring that runs down
+       to the push */
+    function gustSign(gust) {
+      var e = P(curX(), curZ() - 0.12, 1.45), r = Math.max(17, V.S * 0.5), left = clamp(gust.t / GUST_WARN, 0, 1), d = gust.dir;
+      var bob = Math.sin(G.t * 9) * r * 0.06, x = e[0], y = e[1] - r * 0.6 + bob;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20,40,48,0.25)'; ctx.beginPath(); ctx.arc(x, y + r * 0.12, r * 1.08, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#FFF6DF'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(62,143,138,0.25)'; ctx.lineWidth = r * 0.2; ctx.beginPath(); ctx.arc(x, y, r * 0.86, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#3E8F8A'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(x, y, r * 0.86, -Math.PI / 2, -Math.PI / 2 + TAU * left); ctx.stroke();
+      ctx.fillStyle = '#2C6E6A'; ctx.beginPath();
+      ctx.moveTo(x + d * r * 0.55, y); ctx.lineTo(x + d * r * 0.02, y - r * 0.42); ctx.lineTo(x + d * r * 0.02, y - r * 0.16);
+      ctx.lineTo(x - d * r * 0.5, y - r * 0.16); ctx.lineTo(x - d * r * 0.5, y + r * 0.16); ctx.lineTo(x + d * r * 0.02, y + r * 0.16);
+      ctx.lineTo(x + d * r * 0.02, y + r * 0.42); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
     /* what's in the air, over the sky too: rain, snow, wind and its arrows, lightning, and the weather catching up */
     function drawAir(W, H) {
       var lk = G.look;
@@ -1246,11 +1319,12 @@
           ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx - gd * 22, sy - 5, sx - gd * 44, sy); ctx.stroke();
         }
         if (gust && gust.st === 'warn') {
-          var ax = W / 2, ay = Math.max(V.sky + 40, H * 0.22), al = 0.5 + 0.5 * Math.sin(G.t * 14);
-          ctx.fillStyle = 'rgba(255,255,255,' + (0.6 + 0.35 * al) + ')';
-          for (var a = -1; a <= 1; a++) { var cx = ax + a * 46 * gd; ctx.beginPath(); ctx.moveTo(cx + gd * 16, ay); ctx.lineTo(cx - gd * 8, ay - 14); ctx.lineTo(cx - gd * 8, ay + 14); ctx.closePath(); ctx.fill(); }
+          var ax = W / 2, ay = Math.max(V.sky + 40, H * 0.22), al = 0.5 + 0.5 * Math.sin(G.t * 10);
+          ctx.fillStyle = 'rgba(255,255,255,' + (0.6 + 0.35 * al) + ')'; ctx.strokeStyle = 'rgba(30,60,70,0.55)'; ctx.lineWidth = 2;
+          for (var a = -1; a <= 1; a++) { var cx = ax + a * 46 * gd; ctx.beginPath(); ctx.moveTo(cx + gd * 16, ay); ctx.lineTo(cx - gd * 8, ay - 14); ctx.lineTo(cx - gd * 8, ay + 14); ctx.closePath(); ctx.fill(); ctx.stroke(); }
         }
       }
+      if (gust && gust.st === 'warn' && p.alive) gustSign(gust);
       drawFx(true);
       G.bolts.forEach(function (b) {
         if (!b.hit) return;
@@ -1317,7 +1391,7 @@
       info: function () { return { lite: !!V.lite, x: p.x, r: p.r, hop: p.hop, alive: p.alive, cause: p.cause, score: p.maxR - START_ROW, day: G.day, stage: G.stage, cam: V.cam, started: G.started, log: !!p.log }; },
       hz: function () { return { bolts: G.bolts.filter(function (b) { return !b.hit; }).map(function (b) { return [b.x, b.r, b.t]; }), gust: G.gust ? G.gust.dir : 0, creep: prm(G.day, G.stage, 0).creep, now: G.t, x: curX(), z: curZ() }; },
       // tests: what's in a row, and a quick way to a stage
-      lane: function (r) { var L = laneAt(r); return { t: L.t, stage: L.stage, day: L.day, blocks: Object.keys(L.blocks).map(Number), movers: L.movers.map(function (m) { return [m.x, m.len, m.k]; }), dir: L.dir, speed: L.speed, pads: L.pads ? Object.keys(L.pads).map(Number) : null, door: L.door ? L.door.g : null, ice: Object.keys(L.ice).map(Number), fall: L.fall ? L.fall.st : null, train: L.train ? L.train.st : null }; },
+      lane: function (r) { var L = laneAt(r); return { t: L.t, stage: L.stage, day: L.day, blocks: Object.keys(L.blocks).map(Number), movers: L.movers.map(function (m) { return [m.x, m.len, m.k]; }), dir: L.dir, speed: L.speed, pads: L.pads ? Object.keys(L.pads).map(Number) : null, door: L.door ? L.door.g : null, ice: Object.keys(L.ice).map(Number), fall: L.fall ? L.fall.st : null, cover: L.fall ? L.fall.cover : null, train: L.train ? L.train.st : null }; },
       skip: function (r) { if (!o.test) return; p.r = p.tr = p.fr = r; p.x = p.tx = p.fx = clamp(Math.round(p.x), 0, COLS - 1); var L = laneAt(r); if (L.blocks[p.x] || !solid(L)) { for (var c = 0; c < COLS; c++) if (!L.blocks[c] && solid(L)) { p.x = p.tx = p.fx = c; break; } } p.maxR = Math.max(p.maxR, r); V.cam = r; G.stage = L.stage; G.day = L.day; G.look = null; G.started = true; }
     };
   }
