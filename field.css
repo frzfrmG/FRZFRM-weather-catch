@@ -1,0 +1,109 @@
+/* Jarful Field guide look (Full sky)
+   Loaded after app.css: new type and colours, and on the Sky tab the live weather fills the top of the screen,
+   with a sheet below for catching. Cottage decorating, the garden and Play are parked: hidden here, code kept. */
+
+:root{
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F1F3F7; --ink:#11151F; --muted:#586073; --line:rgba(17,21,31,.12);
+  --sun:#11151F; --sun-ink:#FFFFFF; --sun-edge:#000000; --honey-2:#ECEFF4; --kraft:#F1F3F7; --kraft-ink:#11151F; --sage:#2F7D5B;
+  --ice:#2F5FD0; --good:#2F7D5B; --danger:#B3261E;
+  --r-common:#586073; --r-uncommon:#2F7D5B; --r-rare:#2F5FD0; --r-epic:#7A4FC4; --r-legendary:#9A5B00;
+  --shelf:#F1F3F7; --veil:rgba(241,243,247,.8);
+  --shadow:0 10px 28px rgba(17,21,31,.12);
+  --font-display:'Inter Tight','Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-body:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-mono:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --gut:max(16px,env(safe-area-inset-left,0px));
+}
+html.dusk{
+  --bg:#0C111C; --surface:#141A27; --surface-2:#1D2432; --ink:#EEF1F7; --muted:#A3ABBD; --line:rgba(238,241,247,.13);
+  --sun:#F2B544; --sun-ink:#1A1206; --sun-edge:#B07D1E; --honey-2:#262E3F; --kraft:#1D2432; --kraft-ink:#EEF1F7; --sage:#7FD1A6;
+  --ice:#8FB4FF; --good:#7FD1A6; --danger:#FF8A80;
+  --r-common:#B5BCCC; --r-uncommon:#7FD1A6; --r-rare:#8FB4FF; --r-epic:#C9A8FF; --r-legendary:#FFC766;
+  --shelf:#171D2B; --veil:rgba(12,17,28,.8);
+  --shadow:0 12px 30px rgba(0,0,0,.5);
+}
+
+body{font-size:15px;letter-spacing:-.005em}
+.wordmark,.ob-title,.pr-title,.cond,.ck-title,.mc-title,.lc-title,.fc-title,.g-title,.ov-name{font-family:var(--font-display);font-stretch:100%;letter-spacing:-.025em}
+.wordmark{font-size:24px;font-weight:800;letter-spacing:-.03em}
+.logo{display:none}
+.h2{font-family:var(--font-body);font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink)}
+.btn{border-radius:16px;font-weight:600}
+.btn-primary{border-radius:16px;font-family:var(--font-display);font-weight:700;font-stretch:100%;box-shadow:none!important;border-bottom:0!important}
+.lvl{font-family:var(--font-body);font-weight:700;background:var(--surface-2);color:var(--ink)}
+.link-btn{color:var(--ink)}
+.btn-spot{border-color:var(--line);color:var(--ink);background:var(--surface)}
+
+/* ---------- the Sky tab: the weather fills the top ---------- */
+
+body:has(#panel-catch:not([hidden]) #live:not([hidden])) .top{position:absolute;z-index:6;left:0;right:0;top:0;max-width:480px;margin:0 auto;padding:max(14px,env(safe-area-inset-top,0px)) var(--gut) 0;color:#FFFFFF}
+body:has(#panel-catch:not([hidden]) #live:not([hidden])) .top .lvl,body:has(#panel-catch:not([hidden]) #live:not([hidden])) .top .cog{background:rgba(8,12,24,.42);color:#FFFFFF;border-color:transparent;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+body:has(#panel-catch:not([hidden]) #live:not([hidden])) .app{padding-top:0}
+body:has(#panel-catch:not([hidden]) #live:not([hidden])) .app>.top+main,body:has(#panel-catch:not([hidden]) #live:not([hidden])) main{margin-top:0}
+
+.hero{position:relative;margin:0 calc(-1 * var(--gut));height:clamp(420px,64svh,600px);color:#FFFFFF;overflow:hidden;background:#3F4960}
+.hero .window{position:absolute;inset:0;margin:0}
+.hero .window .sky{position:absolute;inset:0;aspect-ratio:auto;height:100%;border:0;border-radius:0;box-shadow:none}
+.hero .window .sky::before,.hero .window .sky::after{display:none}
+.hero .sill{display:none}
+.hero::after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(6,10,22,.5) 0%,rgba(6,10,22,0) 26%,rgba(6,10,22,0) 52%,rgba(6,10,22,.55) 100%)}
+.hero .where{position:absolute;z-index:3;left:var(--gut);right:var(--gut);top:calc(max(14px,env(safe-area-inset-top,0px)) + 50px);width:auto;padding:0;color:#FFFFFF}
+.hero .where-l .area-name{color:#FFFFFF;font-size:16px;font-weight:600}
+.hero .where .temp{color:#FFFFFF;font-size:16px}
+.hero .map-chip{background:rgba(8,12,24,.42);color:#FFFFFF;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.hero .area-note{position:absolute;z-index:3;left:var(--gut);top:calc(max(14px,env(safe-area-inset-top,0px)) + 84px);color:#E6EBF5}
+.hero .cond-row{position:absolute;z-index:3;left:var(--gut);right:var(--gut);bottom:78px;padding:0;flex-direction:column;align-items:flex-start;gap:10px}
+.hero .cond{color:#FFFFFF;font-size:clamp(52px,16vw,76px);font-weight:800;line-height:.95;letter-spacing:-.045em;text-shadow:0 2px 24px rgba(6,10,22,.25)}
+.hero .tile-pill{background:rgba(8,12,24,.42);border-color:rgba(255,255,255,.22);font-family:var(--font-body);font-size:12px;letter-spacing:0;text-transform:none;font-weight:600;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.hero .updated{position:absolute;z-index:3;left:var(--gut);right:var(--gut);bottom:40px;margin:0;padding:0;color:rgba(255,255,255,.82)}
+.hero .updated .link-btn{color:#FFFFFF;min-height:32px}
+
+.deck{position:relative;z-index:4;display:flex;flex-direction:column;gap:14px;margin:-28px calc(-1 * var(--gut)) 0;padding:20px var(--gut) 8px;border-radius:28px 28px 0 0;background:var(--bg)}
+.live{gap:0}
+.live>.warn{position:relative;z-index:5;margin-bottom:10px}
+.catch-box .btn-primary{min-height:58px;font-size:18px}
+.catch-hint{text-align:center;color:var(--muted)}
+.catch-hint strong{color:var(--ink)}
+.errand{background:var(--surface-2)!important;border:0!important;color:var(--ink)!important}
+.todo,.log{background:var(--surface)!important;border:1px solid var(--line)!important}
+
+/* ---------- parked for now: decorating, the garden, Play ---------- */
+
+#nav-play,#nav-groups-parked,#deco-btn,#deco-btn2,#seg-garden,#seg-garden2,#scan-out,#panel-animals,#panel-play{display:none!important}
+.ck-switch:has(#seg-garden[hidden]),.ck-switch:has(#seg-garden){display:none!important}
+
+/* ---------- Almanac ---------- */
+
+.nav{background:var(--bg);border-top:1px solid var(--line)}
+.nav-btn{font-family:var(--font-body);font-weight:600;font-size:12px}
+.nav-btn[aria-current="page"]{font-weight:700}
+.nav-btn[aria-current="page"] .nav-ic{background:var(--surface-2)}
+.cottage-card{background:var(--surface-2);border:0}
+.rchip,.row-chips button{font-family:var(--font-body)}
+
+/* labels in sentence case, not tracked capitals */
+.h2,.ov-label,.er-label,.set-h,.lr-k,.gift-hint,.case-label,.case-tier,.v-lock,.jar-meta,.g9-dir,.tl-r,.brand-sub{font-family:var(--font-body);letter-spacing:0;text-transform:none}
+.h2,.er-label,.set-h{font-size:14px;font-weight:700;color:var(--ink)}
+.ov-label{font-size:13px;font-weight:700}
+.jar-meta{font-size:11px;font-weight:600}
+body:has(#panel-catch:not([hidden]) #live:not([hidden])) .top .wordmark{color:#FFFFFF}
+.hero .tile-pill,.hero .tile-pill span{color:#FFFFFF}
+
+/* the almanac: the same jars on quiet shelves, no wallpaper or wood */
+.cottage-card{padding:18px}
+.ck-house,.ck-next{display:none!important}
+.ck-title{font-size:30px;font-weight:800}
+.shelves.cabinet,.shelves.cabinet[class*="wp-"]{background:var(--surface-2)!important;background-image:none!important;border:0}
+.shelves.cabinet::before,.shelves.cabinet::after{display:none!important}
+.shelves.cabinet .shelf:not(.gold):not(.sky-have) .plank{height:1px!important;margin:0 -4px!important;border-radius:0!important;background:var(--line)!important;box-shadow:none!important}
+.shelves.cabinet .jar-name{background:transparent!important;color:var(--ink)!important;font-weight:600;font-size:13px;padding:0}
+.shelves.cabinet .jarcell.locked .jar-name{color:var(--muted)!important}
+.shelves.cabinet .jar-meta{background:transparent!important}
+html.dusk .shelves.cabinet .jar-meta{--r-common:#B5BCCC;--r-uncommon:#7FD1A6;--r-rare:#8FB4FF;--r-epic:#C9A8FF;--r-legendary:#FFC766}
+.shelves.cabinet .plate{background:var(--bg)!important;color:var(--ink)!important;box-shadow:none!important;border:1px solid var(--line)!important;font-family:var(--font-body)!important;letter-spacing:0!important;text-transform:none!important}
+
+/* the welcome screen's window: a plain rounded pane of sky */
+.window-sm .sky{border:0;border-radius:28px;box-shadow:var(--shadow)}
+.window-sm .sky::before,.window-sm .sky::after,.window-sm+.sill,.window-sm .sill{display:none}
+.ob-title{font-size:44px;font-weight:800;text-align:left}
+.ob-line{text-align:left}
