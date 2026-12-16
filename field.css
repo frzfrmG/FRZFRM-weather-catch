@@ -101,3 +101,8 @@ body:has(#panel-catch:not([hidden]) #live:not([hidden])) .top .wordmark{color:#F
 .shelves.cabinet .jar-meta{background:transparent!important}
 html.dusk .shelves.cabinet .jar-meta{--r-common:#B5BCCC;--r-uncommon:#7FD1A6;--r-rare:#8FB4FF;--r-epic:#C9A8FF;--r-legendary:#FFC766}
 .shelves.cabinet .plate{background:var(--bg)!important;color:var(--ink)!important;box-shadow:none!important;border:1px solid var(--line)!important;font-family:var(--font-body)!important;letter-spacing:0!important;text-transform:none!important}
+
+/* the welcome screen's window: a plain rounded pane of sky */
+.window-sm .sky{border:0;border-radius:28px;box-shadow:var(--shadow)}
+.window-sm .sky::before,.window-sm .sky::after,.window-sm+.sill,.window-sm .sill{display:none}
+.ob-title{font-size:44px;font-weight:800;text-align:left}

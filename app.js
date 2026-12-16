@@ -820,8 +820,13 @@
 
   /* ---------- rendering ---------- */
 
+  /* the Field guide (1.1) parks cottage decorating, rooms, shelf looks, the garden and Play: their code and saved data
+     are kept, only hidden. Set this false to bring them all back */
+  var PARKED_COTTAGE = true;
+  function isOpen(k) { return !PARKED_COTTAGE && !!S.open[k]; }
   /* anything that's just opened is kept, and returned so a card can say so */
   function newlyOpen() {
+    if (PARKED_COTTAGE) return [];
     var st = openState(S), out = [];
     ['animals', 'games'].forEach(function (k) { if (st[k] && !S.open[k]) { S.open[k] = Date.now(); out.push(k); } });
     if (out.length) { S.newTab = out.indexOf('animals') !== -1 ? 'animals' : 'play'; save(); }
@@ -830,13 +835,13 @@
   /* Outside, the Cottage's shelves and Settings are open from the start. The Garden opens with the first weather jar, and
      Play with the first animal (or at Level 3) */
   function applyOpen() {
-    var an = !!S.open.animals, gm = !!S.open.games;
+    var an = isOpen('animals'), gm = isOpen('games');
     ['seg-garden', 'seg-garden2'].forEach(function (id) { if ($(id)) { $(id).hidden = !an; $(id).classList.toggle('has-new', an && S.newTab === 'animals'); } });
     if ($('scan-out')) $('scan-out').hidden = !an || flying();
     var np = $('nav-play');
     if (np) { np.hidden = !gm; np.classList.toggle('has-new', gm && S.newTab === 'play'); }
     if ($('nav-cottage')) $('nav-cottage').classList.toggle('has-new', an && S.newTab === 'animals');
-    Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (el) { el.hidden = !S.open[el.getAttribute('data-open')]; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (el) { el.hidden = !isOpen(el.getAttribute('data-open')); });
     if (!an && R.tab === 'animals') selectTab('shelf');
     if (!gm && R.tab === 'play') selectTab('catch');
   }
@@ -1768,10 +1773,10 @@
     function at(L) { return road[L] || (road[L] = { level: L, items: [] }); }
     RU.TITLES.forEach(function (tt) { if (tt[0] > 1) at(tt[0]).items.push({ kind: 'title', name: tt[1] }); });
     RU.UNLOCKS.forEach(function (u) { at(u.level).items.push({ kind: 'unlock', name: u.name, text: u.text, hint: u.hint }); });
-    RU.LEVEL_REWARDS.forEach(function (r) { at(r.level).items.push({ kind: 'style', name: r.name, text: r.about, hint: r.hint }); });
+    if (!PARKED_COTTAGE) RU.LEVEL_REWARDS.forEach(function (r) { at(r.level).items.push({ kind: 'style', name: r.name, text: r.about, hint: r.hint }); });
     RU.JAR_LOOKS.forEach(function (lk) { if (lk.level > 1) at(lk.level).items.push({ kind: 'jar', name: lk.name, text: lk.about, hint: 'A new look for your jars' }); });
-    ROOMS.forEach(function (rm) { at(rm.lv).items.push({ kind: 'room', name: rm.name, text: 'Your cottage grows.', hint: 'Your cottage grows' }); });
-    DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (it.lv > 1) at(it.lv).items.push({ kind: 'decor', name: decorLabel(cat, it), text: 'Put it up in Decorate.', hint: 'Something new for your cottage' }); }); });
+    if (!PARKED_COTTAGE) ROOMS.forEach(function (rm) { at(rm.lv).items.push({ kind: 'room', name: rm.name, text: 'Your cottage grows.', hint: 'Your cottage grows' }); });
+    if (!PARKED_COTTAGE) DECOR_CATS.forEach(function (cat) { DECOR[cat].items.forEach(function (it) { if (it.lv > 1) at(it.lv).items.push({ kind: 'decor', name: decorLabel(cat, it), text: 'Put it up in Decorate.', hint: 'Something new for your cottage' }); }); });
     return Object.keys(road).map(Number).sort(function (a, b) { return a - b; }).map(function (L) { return road[L]; });
   }
   function maskName(n) { return n.split(' ').map(function (w) { return w.charAt(0) + w.slice(1).replace(/[^\s]/g, '•'); }).join(' '); }
@@ -1795,7 +1800,7 @@
         '<ul class="lr-items">' + items + '</ul></div></li>';
     }).join('');
     var head = '<div class="lv-now"><div class="bar" aria-hidden="true"><span style="width:' + Math.round((S.points - lo) / (hi - lo) * 100) + '%"></span></div>' +
-      '<p class="muted"><strong>' + (hi - S.points).toLocaleString('en-GB') + ' points</strong> to Level ' + (L + 1) + '. Catch weather to earn points: Common 10, Uncommon 25, Rare 75, Epic 200, Legendary 500. 4 and 5 star catches are worth more, and shelf rewards give bonus points. Animals earn 5 to 100 each.</p></div>';
+      '<p class="muted"><strong>' + (hi - S.points).toLocaleString('en-GB') + ' points</strong> to Level ' + (L + 1) + '. Catch weather to earn points: Common 10, Uncommon 25, Rare 75, Epic 200, Legendary 500. 4 and 5 star catches are worth more, and shelf rewards give bonus points.' + (PARKED_COTTAGE ? '' : ' Animals earn 5 to 100 each.') + '</p></div>';
     showInfo({
       label: 'Levels ahead', title: 'Level ' + L + ' · ' + (S.rewards.full ? RU.KEEPER : RU.titleFor(L)),
       body: head + '<ol class="road">' + rows + '</ol>'
@@ -1871,6 +1876,7 @@
   }
   /* the next thing a level brings: { L, text, cat, it } */
   function nextUnlock() {
+    if (PARKED_COTTAGE) return null;
     var L = RU.levelFor(S.points);
     for (var n = L + 1; n <= 40; n++) {
       var d = decorAt(n), rm = roomAt(n);
@@ -2011,8 +2017,8 @@
   }
   function errandKinds() {
     var k = [];
-    if (S.open.animals) k.push('animal');
-    if (S.open.games) { k.push('seek'); if (hopCaught().length) k.push('hop'); }
+    if (isOpen('animals')) k.push('animal');
+    if (isOpen('games')) { k.push('seek'); if (hopCaught().length) k.push('hop'); }
     if (jarCount()) k.push('variants', 'jar');
     if (decorChoices() > DECOR_CATS.length) k.push('decor');
     return k;
@@ -2103,16 +2109,16 @@
     sentence = sentence.charAt(0).toUpperCase() + sentence.slice(1);
     var html = '<div class="er-head"><span class="er-label">' + (e.done ? 'Errand done' : 'Today’s errand') + '</span>' +
       (n ? '<span class="er-streak">' + icon('sun', 15) + n + ' ' + plural(n, 'day') + ' in a row</span>' : '') + '</div>' +
-      '<p class="er-text">' + (e.done ? 'Done for today. A new one tomorrow.' : esc(sentence) + ' for a surprise gift.') + '</p>' +
+      '<p class="er-text">' + (e.done ? 'Done for today. A new one tomorrow.' : esc(sentence) + (PARKED_COTTAGE ? ' for bonus points.' : ' for a surprise gift.')) + '</p>' +
       '<div class="er-parts">' + parts.map(function (p) { return '<span class="er-chip' + (p.ok ? ' ok' : '') + '">' + (p.ok ? icon('check', 14) : '') + esc(partChip(p)) + '</span>'; }).join('') + '</div>';
     if (!e.done) html += '<div class="er-foot"><span>' + (parts.some(function (p) { return p.k === 'w'; }) ? 'From today’s forecast. If it’s wrong, any catch counts.' : 'Nothing’s forecast to catch today, so it’s something else.') + '</span>' +
       (e.sw ? '' : '<button type="button" class="er-swap" id="er-swap">' + '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"></path></svg>Swap</button>') + '</div>';
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   function errandCardBody(res) {
-    return '<div class="er-done-art" aria-hidden="true">' + (res.gift ? swatch(res.gift.cat, res.gift.it.id) : icon('check', 40)) + '</div>' +
+    return '<div class="er-done-art" aria-hidden="true">' + (res.gift && !PARKED_COTTAGE ? swatch(res.gift.cat, res.gift.it.id) : icon('check', 40)) + '</div>' +
       '<p><strong>+' + res.pts + ' points.</strong> ' + (res.streak > 1 ? 'That’s ' + res.streak + ' days in a row.' : 'Come back tomorrow for another.') + '</p>' +
-      (res.gift ? '<p>A gift for your cottage: <strong>' + esc(decorLabel(res.gift.cat, res.gift.it)) + '</strong>. Put it up in Decorate.</p>' : '');
+      (res.gift && !PARKED_COTTAGE ? '<p>A gift for your cottage: <strong>' + esc(decorLabel(res.gift.cat, res.gift.it)) + '</strong>. Put it up in Decorate.</p>' : '');
   }
   function showErrandDone(res) {
     showInfo({
@@ -2198,7 +2204,7 @@
     { id: 'boss30', grp: 'games', text: 'Beat the level 30 boss in Hide & seek', need: 1, pts: 300, have: function (c) { return c.boss30; } },
     { id: 'w40', text: 'Get 40 kinds of weather', need: 40, pts: 400, have: function (c) { return c.jars; } }
   ];
-  function goalOpen(g) { return !g.grp || !!S.open[g.grp]; }
+  function goalOpen(g) { return (!g.grp || isOpen(g.grp)) && !(PARKED_COTTAGE && g.id === 'deco'); }
   /* ticks off anything finished. quiet: no points or toast (things done before 1.0) */
   function checkGoals(quiet) {
     var c = null, done = [];
@@ -2338,9 +2344,9 @@
   function levelGains(from, to) {
     var out = [];
     for (var L = from + 1; L <= to; L++) {
-      var rm = roomAt(L);
+      var rm = PARKED_COTTAGE ? null : roomAt(L);
       if (rm) out.push({ kind: 'room', text: rm.name.replace(/^The /, 'A new room: the ') });
-      decorAt(L).forEach(function (d) { out.push({ kind: 'decor', text: decorLabel(d.cat, d.it), cat: d.cat, it: d.it }); });
+      if (!PARKED_COTTAGE) decorAt(L).forEach(function (d) { out.push({ kind: 'decor', text: decorLabel(d.cat, d.it), cat: d.cat, it: d.it }); });
       RU.UNLOCKS.forEach(function (u) { if (u.level === L) out.push({ kind: 'unlock', text: u.name + ', on the weather map' }); });
       RU.jarLooksAt(L).forEach(function (lk) { out.push({ kind: 'jar', text: lk.name + ' jar look' }); });
     }
@@ -2348,13 +2354,13 @@
   }
   function showLevelUp(r) {
     var L = r.lvl, gains = levelGains(r.from, L), deco = gains.filter(function (g) { return g.kind === 'decor'; })[0], nx = nextUnlock();
-    var body = '<div class="lv-house">' + houseSvg(L, 200) + '</div>' +
+    var body = (PARKED_COTTAGE ? '' : '<div class="lv-house">' + houseSvg(L, 200) + '</div>') +
       (gains.length ? '<ul class="lv-gains">' + gains.map(function (g) { return '<li>' + (g.kind === 'decor' ? swatch(g.cat, g.it.id) : '<span class="lv-ic">' + icon(g.kind === 'room' ? 'star' : g.kind === 'unlock' ? 'sun' : 'check', 18) + '</span>') + '<span>' + esc(g.text) + '</span></li>'; }).join('') + '</ul>' : '') +
       '<p class="muted">' + esc(RU.titleFor(L)) + '. ' + (nx ? 'Next, at Level ' + nx.L + ': ' + nx.text + '.' : '') + '</p>';
     var acts = [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }];
     if (deco) acts.push({ label: deco.cat === 'wall' ? 'Put the wallpaper up' : 'Put it in', primary: true, fn: function () { putUp(deco.cat, deco.it); } });
     else acts[0].primary = true;
-    showInfo({ label: 'Level up', labelClass: 'rc-rare', title: 'Level ' + L + (roomAt(L) ? ': your cottage grew' : ''), body: body, actions: acts });
+    showInfo({ label: 'Level up', labelClass: 'rc-rare', title: 'Level ' + L + (!PARKED_COTTAGE && roomAt(L) ? ': your cottage grew' : ''), body: body, actions: acts });
     confetti(40);
     sfx('level');
   }
@@ -3210,7 +3216,7 @@
     else if (!K1.bonus && isBoss(S.seek.lv)) msg += ' Next up: the boss!';
     $('k-msg').textContent = msg;
     var after = RU.levelFor(S.points);
-    if (after > before) { addLog('Level ' + after + '!'); sfx('level'); toast('Level ' + after + '! Something new for your cottage: see Decorate.'); }
+    if (after > before) { addLog('Level ' + after + '!'); sfx('level'); toast('Level ' + after + '!' + (PARKED_COTTAGE ? '' : ' Something new for your cottage: see Decorate.')); }
     errandToast('seek');
     seekPath();
     seekActions();
@@ -3668,8 +3674,8 @@
 
   var NAV_FOR = { catch: 'nav-catch', shelf: 'nav-cottage', animals: 'nav-cottage', play: 'nav-play', more: '' };
   function selectTab(tab) {
-    if (tab === 'animals' && !S.open.animals) tab = 'shelf';
-    if (tab === 'play' && !S.open.games) tab = 'catch';
+    if (tab === 'animals' && !isOpen('animals')) tab = 'shelf';
+    if (tab === 'play' && !isOpen('games')) tab = 'catch';
     if ((tab === 'animals' && S.newTab === 'animals') || (tab === 'play' && S.newTab === 'play')) { S.newTab = ''; save(); }
     if (tab !== 'more') R.backTab = tab;
     if (tab === 'shelf' || tab === 'animals') R.cottageView = tab;
@@ -5494,7 +5500,7 @@
     $('drive-end').addEventListener('click', endDrive);
     $('lvl').addEventListener('click', openLevels);
     $('nav-catch').addEventListener('click', function () { selectTab('catch'); });
-    $('nav-cottage').addEventListener('click', function () { selectTab(R.cottageView === 'animals' && S.open.animals ? 'animals' : 'shelf'); });
+    $('nav-cottage').addEventListener('click', function () { selectTab(R.cottageView === 'animals' && isOpen('animals') ? 'animals' : 'shelf'); });
     $('nav-play').addEventListener('click', function () { selectTab('play'); });
     $('cog').addEventListener('click', function () { selectTab('more'); });
     $('more-back').addEventListener('click', function () { selectTab(R.backTab || 'catch'); });

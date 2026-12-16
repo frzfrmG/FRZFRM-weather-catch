@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jarful</title>
-<meta name="description" content="Wild weather. Wild animals. Catch the real weather where you are, and the animals you meet, in jars for your cottage.">
+<meta name="description" content="Catch the real weather where you are, in jars for your almanac.">
 <meta name="theme-color" content="#FFFFFF" id="theme-color">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -38,7 +38,7 @@
       <div class="onboard" id="onboard" hidden>
         <div class="window window-sm"><div class="sky"><canvas id="onboard-canvas" aria-hidden="true"></canvas></div><span class="sill" aria-hidden="true"></span></div>
         <h1 class="ob-title">Jarful</h1>
-        <p class="ob-line">Wild weather. Wild animals.</p>
+        <p class="ob-line">Catch the real weather where you are.</p>
         <ol class="ob-steps">
           <li><strong>Catch the weather you&rsquo;re in.</strong> A quick game puts it in a jar.</li>
           <li><strong>Fill your almanac.</strong> Every kind of weather has a place on its pages.</li>
@@ -137,7 +137,7 @@
       <p class="credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>
     </section>
 
-    <section class="panel" id="panel-shelf" aria-label="Your cottage" hidden>
+    <section class="panel" id="panel-shelf" aria-label="Your almanac" hidden>
       <div class="cottage-card" id="cottage-card"></div>
       <div class="ck-switch" role="group" aria-label="Show">
         <div class="seg"><button type="button" class="seg-b" id="seg-shelves" aria-pressed="true">Shelves</button><button type="button" class="seg-b" id="seg-garden" aria-pressed="false">Garden</button></div>
@@ -187,7 +187,7 @@
       <h2 class="set-h">Playing</h2>
       <div class="set-card">
         <div class="set-row"><span class="set-t"><strong>Sounds</strong><span id="sound-text">Sounds are on.</span></span><button class="switch" type="button" role="switch" id="sound-btn" aria-checked="true" aria-label="Sounds"><span></span></button></div>
-        <div class="set-row"><span class="set-t"><strong>Lamplight after dark</strong><span id="lamp-text">After sunset where you are, the cottage goes dusky and the lamps come on.</span></span><button class="switch" type="button" role="switch" id="lamp-btn" aria-checked="true" aria-label="Lamplight after dark"><span></span></button></div>
+        <div class="set-row"><span class="set-t"><strong>Dark after sunset</strong><span id="lamp-text">After sunset where you are, Jarful turns dark to match the sky.</span></span><button class="switch" type="button" role="switch" id="lamp-btn" aria-checked="true" aria-label="Dark after sunset"><span></span></button></div>
         <div class="set-row"><span class="set-t"><strong>Drive mode</strong><span>For journeys: it seals the weather you pass through into jars, with nothing to touch. Turn it on before you set off.</span></span><button class="btn btn-line btn-small" type="button" id="drive-btn">Start</button></div>
       </div>
 
@@ -200,9 +200,9 @@
           <p>Points: <strong>Common 10, Uncommon 25, Rare 75, Epic 200, Legendary 500</strong>. The first catch of each kind of weather each day earns full points. Catch the same weather again that day, in another area, and it earns half. Points level you up.</p>
         </details>
         <details class="mc-more">
-          <summary>Your cottage and levels</summary>
-          <p>Each level brings something new for your cottage: a wallpaper, a rug, curtains or a lamp, and now and then a whole new room. Tap Decorate to put them up. A few are earned by doing something special, like catching a named storm.</p>
-          <p>Tap your level at the top to see what&rsquo;s ahead. Levels also open the weather map&rsquo;s extras: nearby weather at Level 5, the rare forecast at Level 10 and early warnings at Level 20.</p>
+          <summary>Your almanac and levels</summary>
+          <p>Every kind of weather has a place in your almanac, grouped by family. Tap any jar to see it, its variants and where you caught it.</p>
+          <p>Tap your level at the top to see what&rsquo;s ahead: new titles, jar looks, and the weather map&rsquo;s extras: nearby weather at Level 5, the rare forecast at Level 10 and early warnings at Level 20.</p>
         </details>
         <details class="mc-more">
           <summary>Today&rsquo;s errand and things to do</summary>
@@ -221,7 +221,7 @@
         </details>
         <details class="mc-more">
           <summary>Spot something and photo catches</summary>
-          <p>The weather data can miss a passing shower or a patch of fog. When the weather around you makes it possible, a <strong>Spot something</strong> button shows Outside, so you can catch what you can see.</p>
+          <p>The weather data can miss a passing shower or a patch of fog. When the weather around you makes it possible, a <strong>Spot something</strong> button shows on the Sky tab, so you can catch what you can see.</p>
           <p>Rainbows, halos and the Northern Lights are caught with a photo, checked on your phone: it has to show the right kind of sky, and it can&rsquo;t have a face in it. Nothing is sent anywhere. If a photo of a person ever gets into a jar, delete it in <strong>Your photos</strong> below.</p>
         </details>
         <details class="mc-more">
@@ -253,7 +253,7 @@
         <button class="btn" type="button" id="photos-btn">See your photos</button>
       </div>
       <div class="set-card">
-        <h2 class="mc-title">Back up your cottage</h2>
+        <h2 class="mc-title">Back up your jars</h2>
         <p class="mc-text">Everything lives on this phone. Copy a backup code and keep it somewhere safe, or paste one to bring it all back. Photos aren&rsquo;t included.</p>
         <div class="row-btns">
           <button class="btn" type="button" id="backup-btn">Copy backup code</button>
