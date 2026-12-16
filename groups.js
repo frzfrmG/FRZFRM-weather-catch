@@ -24,10 +24,12 @@
   var FB_V = '13.5.1';
   var KEY = 'jarful-groups-1';
   var MAXG = 5, MAXM = 20, NAME_MAX = 24, GNAME_MAX = 40, FEED_MAX = 30;
-  var AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // invite codes: no O, 0, I, 1 or L, so they're easy to read out
-  // everyone's colour in a group; your own is always honey, as it is everywhere else in the app
+  // invite codes: no vowels, so they never spell a word, and no 0, 1 or L, so they're easy to read out. And a few
+  // more that nobody wants in a family chat
+  var AB = 'BCDFGHJKMNPQRSTVWXZ23456789';
+  var BAD = ['FCK', 'FK', 'CNT', 'KNT', 'SHT', 'DCK', 'DK', 'CCK', 'PNS', 'TWT', 'WNK', 'FGT', 'NGR', 'NGG', 'KKK', 'XXX', 'SX', 'PSS', 'BTCH', 'WTF', 'STFU', 'JZZ', 'PRN', 'KYS', 'KMS', '69', '666', '88', '14', '420'];
+  // everyone's colour in a group (your own is the app's main colour, set in groups.css)
   var COLORS = ['#3F6FB5', '#B8466A', '#5C7F4B', '#2F8577', '#8A5A92', '#B85A2E', '#4D5FA6', '#8C6D2A', '#3D7F98', '#A04A5E', '#5F6F33', '#6B4E9E'];
-  var ME_COLOR = '#E9A23B';
   var EMOJI = ['👏', '😂', '🔥', '😮', '🌧️', '🏆'];
   var LINES = ['How?!', 'Get outside!', 'Show-off.', 'Not fair.', 'Respect.', 'I’m coming for you.'];
   var GLOW = { rare: '#7DB4FF', epic: '#C4A0FF', legendary: '#FFC766' };
@@ -95,9 +97,15 @@
     if (names.length > 3) return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' others';
     return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
+  /* a name cut to fit, never through the middle of an emoji. max counts as the Firestore rules do, in UTF-16 units */
+  var SEG = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
   function cleanName(s, max) {
-    var t = String(s === null || s === undefined ? '' : s).replace(/[\u0000-\u001f\u007f  ]/g, '').replace(/\s+/g, ' ').trim();
-    return Array.from(t).slice(0, max || NAME_MAX).join('').trim();
+    var t = String(s === null || s === undefined ? '' : s).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, '').replace(/\s+/g, ' ').trim();
+    max = max || NAME_MAX;
+    if (t.length <= max) return t;
+    var parts = SEG ? Array.from(SEG.segment(t), function (x) { return x.segment; }) : Array.from(t), out = '';
+    for (var i = 0; i < parts.length && out.length + parts[i].length <= max; i++) out += parts[i];
+    return out.trim();
   }
   function okId(s) { return typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s); }
   function okKey(s) { return typeof s === 'string' && /^k[0-9a-z]{1,12}_[a-z0-9_]{1,40}$/.test(s); }
@@ -108,9 +116,12 @@
     return s;
   }
   function makeCode() {
-    var a = new Uint32Array(6), s = '';
-    crypto.getRandomValues(a);
-    for (var i = 0; i < 6; i++) s += AB.charAt(a[i] % AB.length);
+    for (var n = 0; n < 50; n++) {
+      var a = new Uint32Array(6), s = '';
+      crypto.getRandomValues(a);
+      for (var i = 0; i < 6; i++) s += AB.charAt(a[i] % AB.length);
+      if (!BAD.some(function (w) { return s.indexOf(w) !== -1; })) return s;
+    }
     return s;
   }
   function warn(e) { try { console.warn('groups:', e && (e.code || e.message) || e); } catch (x) {} }
@@ -355,8 +366,7 @@
   }
   /* refused: being taken out of a group looks like this, so check once more before saying so */
   function denied(gid, e) {
-    warn(e);
-    if (errCode(e) !== 'permission-denied') return;
+    if (errCode(e) !== 'permission-denied') { warn(e); return; }
     F.f.getDoc(gref(gid)).then(function (s) {
       var d = s.exists() ? s.data() : null;
       if (!d || !d.m || !d.m[F.uid]) lost(gid);
@@ -611,7 +621,7 @@
   }
   function av(p, cls) {
     var ch = Array.from(String(p.n || '?').trim())[0] || '?';
-    return '<span class="gp-av' + (cls ? ' ' + cls : '') + (p.me ? ' me' : '') + '" style="--c:' + (p.me ? ME_COLOR : COLORS[whole(p.c) % COLORS.length]) + '" aria-hidden="true">' + esc(ch.toUpperCase()) + '</span>';
+    return '<span class="gp-av' + (cls ? ' ' + cls : '') + (p.me ? ' me' : '') + '"' + (p.me ? '' : ' style="--c:' + COLORS[whole(p.c) % COLORS.length] + '"') + ' aria-hidden="true">' + esc(ch.toUpperCase()) + '</span>';
   }
 
   /* ---------- the Groups page ---------- */
@@ -647,7 +657,7 @@
     var W = [['overcast', 'Grandad', '30'], ['windy', 'Mum', '340'], ['thunderstorm', 'Dad', '2,140'], ['cloudinversion', 'You', '2,390', 1]];
     return '<div class="gp gp-wel">' +
       '<div class="gp-wel-art" aria-hidden="true">' + W.map(function (w) {
-        return '<div class="gp-wa' + (w[3] ? ' lead' : '') + '"><span class="gp-sky"><canvas data-gsky="' + w[0] + '"></canvas></span><span class="gp-sill"></span><span class="gp-wn">' + w[1] + '</span><span class="gp-wp">' + w[2] + '</span></div>';
+        return '<div class="gp-wa' + (w[3] ? ' lead' : '') + '"><span class="gp-sky"><canvas data-gsky="' + w[0] + '"></canvas></span><span class="gp-wn">' + w[1] + '</span><span class="gp-wp">' + w[2] + '</span></div>';
       }).join('') + '</div>' +
       '<p class="gp-eb">Groups</p><h1 class="gp-h">Who’s top this week?</h1>' +
       '<p class="gp-lead">Start a private group for your family or friends. Every jar you catch counts towards a weekly leaderboard, and it starts again every Monday.</p>' +
@@ -701,7 +711,7 @@
       field('gp-name', 'name', 'Your name in this group', 'Mum, Dad, Sam…', NAME_MAX, 'given-name') + errHtml() +
       '<button class="btn btn-primary" type="submit"' + busyAttr() + '>' + (R.busy ? 'Joining…' : 'Join ' + esc(v.n)) + '</button></div>' +
       '<ul class="gp-shares"><li>' + I.tick + '<span>They’ll see your name, your points this week and the jars you catch.</span></li>' +
-      '<li>' + I.cross + '<span>They’ll never see where you are, or your photos.</span></li>' +
+      '<li class="no">' + I.cross + '<span>They’ll never see where you are, or your photos.</span></li>' +
       '<li>' + I.tick + '<span>Leave any time from the group’s menu.</span></li></ul>' +
       '<button class="link-btn gp-not" type="button" data-act="back">Not now</button></form>';
   }
@@ -718,8 +728,10 @@
       '<div class="gp-head"><h1 class="gp-title"><button class="gp-switch" type="button" data-act="switch" aria-haspopup="dialog"><span class="gp-tt">' + esc(gname) + '</span>' + I.down + '<span class="gp-vh">. Switch group</span></button></h1>' +
       '<button class="gp-menu" type="button" data-act="menu" aria-haspopup="dialog" aria-label="Group options">' + I.dots + '</button></div>' +
       '<div class="gp-subrow"><span class="gp-sub">' + (n === 1 ? 'Just you so far' : n + ' people') + '</span><button class="gp-inv" type="button" data-act="invite">' + I.plus + 'Invite</button></div>';
-    if (!A.state().onboarded) h += '<div class="gp-first"><p><b>You’re in.</b> Catch your first jar to get on the board.</p><button class="btn btn-primary" type="button" data-act="outside">Go outside</button></div>';
-    h += boardHtml(ps, me, left) + feedHtml(g, ps) + lastHtml(g, ps);
+    if (!A.state().onboarded) h += '<div class="gp-first"><p><b>You’re in.</b> Catch your first jar to get on the board.</p><button class="btn btn-primary" type="button" data-act="outside">Start catching</button></div>';
+    // on a Monday last week's result is the news, so it goes first
+    var lw = lastHtml(g, ps);
+    h += (left === 7 ? lw : '') + boardHtml(ps, me, left) + feedHtml(g, ps) + (left === 7 ? '' : lw);
     return h + '</div>';
   }
   function boardHtml(ps, me, left) {
@@ -727,7 +739,7 @@
       var lead = p.r === 1 && p.p > 0, idle = !p.p && !p.k;
       var sub = p.p || p.k ? p.k + ' ' + plural(p.k, 'jar') + (p.t ? ' · ' + ago(p.t) : '') : 'No jars yet this week';
       return '<li class="gp-li' + (lead ? ' lead' : '') + (p.me ? ' me' : '') + (idle ? ' idle' : '') + '">' +
-        '<span class="gp-rk">' + p.r + '</span>' + av(p) +
+        '<span class="gp-rk">' + (p.p > 0 ? p.r : '–') + '</span>' + av(p) +
         '<span class="gp-who"><span class="gp-nm"><span class="gp-nt">' + (p.me ? 'You' : esc(p.n)) + '</span>' + (lead ? I.crown : '') + '</span><span class="gp-sb">' + esc(sub) + '</span></span>' +
         '<span class="gp-pts">' + fmt(p.p) + '<span class="gp-vh"> ' + plural(p.p, 'point') + '</span></span>' +
         (p.b ? '<canvas class="gp-jar" data-gj="' + esc(jarAttr(p.b)) + '" aria-hidden="true"></canvas>' : '<span class="gp-jar" aria-hidden="true"></span>') + '</li>';
@@ -882,7 +894,7 @@
   function doFind() {
     if (R.busy) return;
     var raw = String(R.form.code || '').toUpperCase().replace(/[\s-]+/g, ''), code = normCode(raw);
-    if (!code) return formErr(raw.length === 6 ? 'That code isn’t quite right. Codes never use O, 0, I, 1 or L.' : 'Type the 6 letters and numbers from the invite.', 'gp-code');
+    if (!code) return formErr(raw.length === 6 ? 'That code isn’t quite right. Check it against the invite.' : 'Type the 6 letters and numbers from the invite.', 'gp-code');
     lookInvite(code);
   }
   function lookInvite(code) {
@@ -1142,13 +1154,13 @@
       ' You’re ' + fmt(c.lead) + ' ahead' + (c.left <= 1 ? ', and it ends tonight.' : ' with ' + c.left + ' days to go.');
     var scene = c.jar && c.jar.id && SKY.has && SKY.has(c.jar.id) ? c.jar.id : 'goldenhour';
     var rows = (c.rows || []).map(function (p) {
-      return '<li class="gp-li' + (p.me ? ' me lead' : '') + '"><span class="gp-rk">' + p.r + '</span>' + av(p, 'sm') +
+      return '<li class="gp-li' + (p.me ? ' me lead' : '') + '"><span class="gp-rk">' + (p.p > 0 ? p.r : '–') + '</span>' + av(p, 'sm') +
         '<span class="gp-who"><span class="gp-nm"><span class="gp-nt">' + (p.me ? 'You' : esc(p.n)) + '</span>' + (p.me ? I.crown + (c.up ? '<span class="gp-up">▲ ' + c.up + '</span>' : '') : '') + '</span></span>' +
         '<span class="gp-pts">' + fmt(p.p) + '</span></li>';
     }).join('');
     sheet({
       label: c.name + ' · this week', labelClass: 'rc-legendary', title: 'Top of the leaderboard',
-      body: '<div class="gp-art"><canvas data-gsky="' + esc(scene) + '"></canvas><span class="gp-medal">1<sup>st</sup></span></div>' +
+      body: '<div class="gp-art"><canvas data-gsky="' + esc(scene) + '"></canvas><span class="gp-medal"><span>1<sup>st</sup></span></span></div>' +
         '<p class="gp-tc-line">' + esc(line) + '</p><ol class="gp-mini">' + rows + '</ol>',
       actions: [{ label: 'Tell the group', fn: function () {
         send('I’m top of ' + c.name + ' on Jarful this week, with ' + fmt(c.p) + ' points. Catch me if you can!', appUrl());
@@ -1158,7 +1170,7 @@
     A.sfx('level');
   }
 
-  /* ---------- the strip on Outside, and the Groups tab ---------- */
+  /* ---------- the group's line on the Sky tab, and the Groups tab ---------- */
 
   function stripPaint() {
     var el = $('group-strip');
@@ -1174,7 +1186,7 @@
         else if (me.p > top) line = '<b>Top by ' + fmt(me.p - top) + '</b>' + left;
         else if (me.p === top) line = '<b>Level with ' + esc(listText(leaders.map(nameOf))) + '</b>' + left;
         else line = '<b>' + fmt(top - me.p) + ' behind ' + esc(listText(leaders.map(nameOf))) + '</b>' + left;
-        var rk = me.p > 0 && others.length ? '<span class="gp-rkbig' + (me.r === 1 ? ' first' : '') + '">' + me.r + '<sup>' + suffix(me.r) + '</sup></span>' : '<span class="gp-rkbig gp-rkic">' + I.people + '</span>';
+        var rk = me.p > 0 && others.length ? '<span class="gp-rkbig' + (me.r === 1 ? ' first' : '') + '"><span>' + me.r + '<sup>' + suffix(me.r) + '</sup></span></span>' : '<span class="gp-rkbig gp-rkic">' + I.people + '</span>';
         html = '<button class="gp-strip" type="button" data-act="open">' + rk + '<span class="gp-tx"><span class="gp-m">' + esc(cleanName(g.doc.name, GNAME_MAX)) + '</span><span class="gp-s">' + line + '</span></span><span class="gp-chev">' + I.chev + '</span></button>';
       }
     }

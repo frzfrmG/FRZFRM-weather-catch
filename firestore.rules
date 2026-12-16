@@ -60,11 +60,13 @@ service cloud.firestore {
         && request.resource.data.ts == resource.data.ts
         && request.resource.data.m.size() <= 20
         && (
-          // the owner runs the group: its name, its invite code, who's in it, and who runs it next
+          // the owner runs the group: its name, its invite code, who's in it, and who runs it next (someone in it).
+          // The last one out leaves an empty group behind, still theirs
           (resource.data.owner == me()
             && okName(request.resource.data.name, 40)
             && request.resource.data.code is string && request.resource.data.code.size() == 6
-            && (request.resource.data.m.size() == 0 || request.resource.data.owner in request.resource.data.m))
+            && (request.resource.data.owner in request.resource.data.m
+              || (request.resource.data.m.size() == 0 && request.resource.data.owner == me())))
           // everyone else changes only their own seat: taking one with the group's current code, a new name, or leaving
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['m'])
             && request.resource.data.m.diff(resource.data.m).affectedKeys().hasOnly([me()])
