@@ -2,7 +2,7 @@ rules_version = '2';
 // Jarful groups: who can read and write what.
 // Players sign in without an account (Firebase anonymous sign-in). A group shares only its people's names,
 // their points this week and the jars they catch, and only with the people in it. Never where anyone is, or photos.
-// Paste all of this into the Firebase console: Firestore Database > Rules > Publish.
+// Paste all of this into the Firebase console: Firestore > Rules > Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }

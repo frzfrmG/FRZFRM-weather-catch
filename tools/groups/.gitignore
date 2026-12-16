@@ -1,0 +1,5 @@
+node_modules
+shots/
+firestore.rules
+*.log
+package-lock.json

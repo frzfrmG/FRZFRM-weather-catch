@@ -125,6 +125,14 @@
     return s;
   }
   function warn(e) { try { console.warn('groups:', e && (e.code || e.message) || e); } catch (x) {} }
+  /* gives up waiting after ms: a write made with no signal otherwise waits until there is one */
+  function within(p, ms) {
+    return new Promise(function (ok, no) {
+      var t = setTimeout(function () { var e = new Error('No answer'); e.code = 'deadline-exceeded'; no(e); }, ms);
+      p.then(function (v) { clearTimeout(t); ok(v); }, function (e) { clearTimeout(t); no(e); });
+    });
+  }
+  function offline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
   function errCode(e) { return String(e && e.code || '').replace(/^(firestore|auth)\//, ''); }
 
   /* ---------- this phone's groups ---------- */
@@ -193,11 +201,11 @@
     if (R.conn) return R.conn;
     R.state = 'connecting';
     paintSoon();
-    R.conn = setup().then(function () {
-      return new Promise(function (ok, no) {
+    R.conn = within(setup(), 20000).then(function () {
+      return within(new Promise(function (ok, no) {
         var off = F.a.onAuthStateChanged(F.au, function (u) { if (u) { off(); ok(u); } }, function (e) { off(); no(e); });
         F.a.signInAnonymously(F.au).catch(function (e) { off(); no(e); });
-      });
+      }), 20000);
     }).then(function (u) {
       F.uid = u.uid;
       R.state = 'on';
@@ -238,7 +246,7 @@
         b.set(gref(gid), { name: gname, code: code, owner: F.uid, ts: Math.round(now()), m: m });
         b.set(cref(code), { g: gid, n: gname, p: inviteNames(m) });
         // a code someone else already has is refused: pick another
-        return b.commit().then(function () { return { id: gid, name: gname, code: code }; }, function (e) {
+        return within(b.commit(), 15000).then(function () { return { id: gid, name: gname, code: code }; }, function (e) {
           if (errCode(e) === 'permission-denied' && ++tries < 6) return attempt();
           throw e;
         });
@@ -262,7 +270,7 @@
     // the seat carries the code it was taken with: the rules only let people in with the group's current code
     b.update(gref(inv.g), path('m', F.uid), { n: name, c: c, j: Math.round(now()), k: inv.code });
     b.update(cref(inv.code), { p: F.f.arrayUnion({ n: name, c: c }) });
-    return b.commit().then(function () { addLocal({ id: inv.g, name: inv.n, code: inv.code }, name); });
+    return within(b.commit(), 15000).then(function () { addLocal({ id: inv.g, name: inv.n, code: inv.code }, name); });
   }
   function addLocal(g, name) {
     if (!mine(g.id)) L.groups.push({ id: g.id, name: g.name, code: g.code });
@@ -876,6 +884,7 @@
     if (!gname) return formErr('Give your group a name.', 'gp-gname');
     if (!name) return formErr('Add your name, so everyone knows who you are.', 'gp-name');
     if (L.groups.length >= MAXG) return formErr('You can be in up to 5 groups. Leave one to start another.');
+    if (offline()) return formErr('You’re offline. Starting a group needs a signal.');
     R.busy = true;
     R.err = '';
     panelPaint(true);
@@ -888,7 +897,7 @@
     }, function (e) {
       warn(e);
       R.busy = false;
-      formErr(R.state === 'down' ? 'Couldn’t reach the groups. Check you’re online and try again.' : 'That didn’t work. Try again in a moment.');
+      formErr(R.state === 'down' || errCode(e) === 'deadline-exceeded' ? 'Couldn’t reach the groups. Check you’re online and try again.' : 'That didn’t work. Try again in a moment.');
     });
   }
   function doFind() {
@@ -931,6 +940,7 @@
     if (R.busy || !R.invite || R.invite.state !== 'ready') return;
     var inv = R.invite, name = cleanName(R.form.name);
     if (!name) return formErr('Add your name, so everyone knows who you are.', 'gp-name');
+    if (offline()) return formErr('You’re offline. Joining needs a signal.');
     R.busy = true;
     R.err = '';
     panelPaint(true);
