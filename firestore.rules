@@ -1,0 +1,97 @@
+rules_version = '2';
+// Jarful groups: who can read and write what.
+// Players sign in without an account (Firebase anonymous sign-in). A group shares only its people's names,
+// their points this week and the jars they catch, and only with the people in it. Never where anyone is, or photos.
+// Paste all of this into the Firebase console: Firestore Database > Rules > Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function groupPath(gid) { return /databases/$(database)/documents/jarful_groups/$(gid); }
+    function memberOf(gid) { return signedIn() && me() in get(groupPath(gid)).data.m; }
+    function memberAfter(gid) { return signedIn() && me() in getAfter(groupPath(gid)).data.m; }
+    function okName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+    function okSeat(s) {
+      return s is map && s.keys().hasOnly(['n', 'c', 'j', 'k']) && okName(s.n, 24)
+        && s.c is int && s.c >= 0 && s.c < 12 && s.j is int;
+    }
+    function okScore(e) {
+      return e is map && e.keys().hasOnly(['p', 'k', 'b', 't'])
+        && e.p is int && e.p >= 0 && e.p <= 5000000
+        && e.k is int && e.k >= 0 && e.k <= 100000
+        && e.t is int && (e.b == null || e.b is map);
+    }
+
+    // Invite codes: a 6-letter code points to its group, with the group's name and its people's names for the
+    // invite screen. Anyone signed in can look up a code they've been given (codes can't be listed). Only the
+    // group's owner makes or removes one. Members keep the names on it up to date as people join and leave.
+    match /jarful_codes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && code.size() == 6
+        && request.resource.data.keys().hasOnly(['g', 'n', 'p'])
+        && request.resource.data.g is string
+        && okName(request.resource.data.n, 40)
+        && request.resource.data.p is list && request.resource.data.p.size() <= 20
+        && getAfter(groupPath(request.resource.data.g)).data.owner == me()
+        && getAfter(groupPath(request.resource.data.g)).data.code == code;
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['g', 'n', 'p'])
+        && request.resource.data.g == resource.data.g
+        && okName(request.resource.data.n, 40)
+        && request.resource.data.p is list && request.resource.data.p.size() <= 20
+        && (memberOf(resource.data.g) || memberAfter(resource.data.g))
+        && (request.resource.data.n == resource.data.n || getAfter(groupPath(resource.data.g)).data.owner == me());
+      allow delete: if signedIn() && (resource == null || get(groupPath(resource.data.g)).data.owner == me());
+    }
+
+    // Groups: only the people in a group can read it.
+    match /jarful_groups/{gid} {
+      allow get: if signedIn() && me() in resource.data.m;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'code', 'owner', 'ts', 'm'])
+        && request.resource.data.owner == me()
+        && okName(request.resource.data.name, 40)
+        && request.resource.data.code is string && request.resource.data.code.size() == 6
+        && request.resource.data.ts is int
+        && request.resource.data.m.keys().hasOnly([me()])
+        && okSeat(request.resource.data.m[me()]);
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'code', 'owner', 'ts', 'm'])
+        && request.resource.data.ts == resource.data.ts
+        && request.resource.data.m.size() <= 20
+        && (
+          // the owner runs the group: its name, its invite code, who's in it, and who runs it next
+          (resource.data.owner == me()
+            && okName(request.resource.data.name, 40)
+            && request.resource.data.code is string && request.resource.data.code.size() == 6
+            && (request.resource.data.m.size() == 0 || request.resource.data.owner in request.resource.data.m))
+          // everyone else changes only their own seat: taking one with the group's current code, a new name, or leaving
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['m'])
+            && request.resource.data.m.diff(resource.data.m).affectedKeys().hasOnly([me()])
+            && (!(me() in request.resource.data.m)
+              || (okSeat(request.resource.data.m[me()])
+                && (me() in resource.data.m || request.resource.data.m[me()].get('k', '') == resource.data.code))))
+        );
+
+      // Each week's leaderboard. Everyone writes only their own line.
+      match /weeks/{wk} {
+        allow read: if memberOf(gid);
+        allow create, update: if memberOf(gid)
+          && request.resource.data.keys().hasOnly(['s'])
+          && request.resource.data.s.diff(resource == null ? {} : resource.data.s).affectedKeys().hasOnly([me()])
+          && (!(me() in request.resource.data.s) || okScore(request.resource.data.s[me()]));
+      }
+
+      // Each day's catches (c) and reactions (x). Everyone writes only their own.
+      match /days/{day} {
+        allow read: if memberOf(gid);
+        allow create, update: if memberOf(gid)
+          && request.resource.data.keys().hasOnly(['c', 'x'])
+          && request.resource.data.get('c', {}).diff(resource == null ? {} : resource.data.get('c', {})).affectedKeys().hasOnly([me()])
+          && request.resource.data.get('x', {}).diff(resource == null ? {} : resource.data.get('x', {})).affectedKeys().hasOnly([me()])
+          && request.resource.data.get('c', {}).get(me(), {}).size() <= 80
+          && request.resource.data.get('x', {}).get(me(), {}).size() <= 300;
+      }
+    }
+  }
+}

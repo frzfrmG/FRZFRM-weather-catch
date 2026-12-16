@@ -7,7 +7,7 @@
   var WC = window.WC;
   var RU = WC.rules, SKY = WC.sky, AN = WC.animals, SP = WC.spotter, SK = WC.seek, LV = WC.seekLevels || [], ZA = WC.zoo;
   function sfx(n) { if (WC.sfx && S && S.sound !== false) WC.sfx.play(n); }
-  var VERSION = '1.0.1';
+  var VERSION = '1.1.0';
   var TEST = /[?&]test=1(&|$)/.test(location.search);
   var KEY = 'frzfrm-wc-state-1';
   var WX_KEY = 'frzfrm-wc-weather-1';
@@ -184,7 +184,84 @@
     } catch (e) { return null; }
   }
   var S = loadState() || freshState();
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function save() {
+    weekTick();
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    if (WC.groups && WC.groups.saved) WC.groups.saved();
+  }
+
+  /* ---------- this week, for groups ----------
+     What a group's leaderboard shows of you: the points you've earned since Monday, the jars you've caught this week and
+     the best of them. Every point counts, however it was earned, and points that come off again (a catch taken back)
+     come off this week's too. A new week starts at 0 on Monday, at midnight where the phone is. */
+  function weekJar(r) {
+    if (r.animal) return { a: r.animal, h: r.h || 'h1', s: (r.seed || 0) >>> 0 };
+    return { id: r.id, v: r.v || 'c', s: (r.seed || 0) >>> 0, st: r.sg ? r.sg.stars : (r.rec && r.rec.stars) || 0 };
+  }
+  /* rarest jar first, then its rarest variant (or an animal's best home), then the most stars */
+  function weekJarRank(b) {
+    if (!b) return -1;
+    if (b.a) return AN && AN.type(b.a) ? AN.rank(b.a) * 100 + (AN.homeRank ? AN.homeRank(b.h) : 0) * 10 : -1;
+    return T(b.id) ? RU.rank(b.id) * 100 + RU.variantRank(b.v || 'c') * 10 + (b.st || 0) : -1;
+  }
+  /* the best weather jar caught since ws, from the catches each jar remembers */
+  function weekBest(ws) {
+    var best = null;
+    Object.keys(S.book).forEach(function (id) {
+      (S.book[id].catches || []).forEach(function (rec) {
+        if (!rec || !(rec.t >= ws)) return;
+        var b = { id: id, v: rec.v || 'c', s: (rec.seed || 0) >>> 0, st: rec.stars || 0 };
+        if (weekJarRank(b) > weekJarRank(best)) best = b;
+      });
+    });
+    return best;
+  }
+  /* the first time: this week so far, from the catches each jar remembers */
+  function weekSeed(w) {
+    var ws = RU.weekStart(now()), wk = { w: w, p: 0, k: 0, b: weekBest(ws), t: 0, last: S.points };
+    Object.keys(S.book).forEach(function (id) {
+      (S.book[id].catches || []).forEach(function (rec) {
+        if (!rec || !(rec.t >= ws)) return;
+        wk.p += earned(id, rec);
+        wk.k += 1;
+        wk.t = Math.max(wk.t, rec.t);
+      });
+    });
+    wk.p = Math.min(wk.p, S.points);
+    return wk;
+  }
+  function weekTick() {
+    var w = RU.weekKey(now()), wk = S.wk;
+    if (!wk || typeof wk !== 'object' || typeof wk.w !== 'string' || typeof wk.p !== 'number' || !isFinite(wk.p) || typeof wk.last !== 'number' || !isFinite(wk.last)) wk = S.wk = weekSeed(w);
+    if (wk.w !== w) wk = S.wk = { w: w, p: 0, k: 0, b: null, t: 0, last: wk.last };
+    if (typeof wk.k !== 'number' || !isFinite(wk.k)) wk.k = 0;
+    var d = S.points - wk.last;
+    if (d) {
+      wk.p = Math.max(0, wk.p + d);
+      if (d > 0) wk.t = now();
+      wk.last = S.points;
+    }
+    return wk;
+  }
+  function weekAdd(list) {
+    var wk = weekTick();
+    list.forEach(function (r) {
+      if (!r || (!r.id && !r.animal)) return;
+      wk.k += 1;
+      var b = weekJar(r);
+      if (weekJarRank(b) > weekJarRank(wk.b)) wk.b = b;
+    });
+  }
+  /* catches taken back: [{ id or a, t, seed }] */
+  function weekDrop(list) {
+    var wk = weekTick(), ws = RU.weekStart(now());
+    list.forEach(function (x) {
+      if (!(x.t >= ws)) return;
+      wk.k = Math.max(0, wk.k - 1);
+      var b = wk.b;
+      if (b && (x.a ? b.a === x.a : b.id === x.id) && (b.s >>> 0) === ((x.seed || 0) >>> 0)) wk.b = weekBest(ws);
+    });
+  }
   function prune() {
     var cutoff = RU.dayKey(now() - 3 * 86400000);
     Object.keys(S.caught).forEach(function (k) {
@@ -2547,6 +2624,10 @@
     var A = S.animals, e = A.book[id], t = AN.type(id);
     if (!e || !t || !canTakeBack(id)) return false;
     var u = e.undo || { isNew: true, pts: AN.points(id), day: RU.dayKey(e.first.t) };
+    // this week's leaderboard, and any group that saw the catch, lose it too
+    var gone = { a: id, t: u.t || (e.first && e.first.t) || 0, seed: u.h && e.homes[u.h] ? e.homes[u.h].seed : 0 };
+    weekDrop([gone]);
+    if (WC.groups && WC.groups.takenBack) WC.groups.takenBack([gone]);
     S.points = Math.max(0, S.points - (u.pts || 0));
     if (u.rowDone && A.rows[u.rowDone]) { delete A.rows[u.rowDone]; S.points = Math.max(0, S.points - AN.ROW_BONUS); }
     if (A.day && A.day.d === u.day && A.day.n[id]) A.day.n[id] -= 1;
@@ -3665,23 +3746,25 @@
 
   /* ---------- tabs ---------- */
 
-  var NAV_FOR = { catch: 'nav-catch', shelf: 'nav-cottage', animals: 'nav-cottage', play: 'nav-play', more: '' };
+  var NAV_FOR = { catch: 'nav-catch', shelf: 'nav-cottage', animals: 'nav-cottage', play: 'nav-play', groups: 'nav-groups', more: '' };
   function selectTab(tab) {
     if (tab === 'animals' && !S.open.animals) tab = 'shelf';
     if (tab === 'play' && !S.open.games) tab = 'catch';
+    if (tab === 'groups' && !(WC.groups && WC.groups.on && WC.groups.on())) tab = 'catch';
     if ((tab === 'animals' && S.newTab === 'animals') || (tab === 'play' && S.newTab === 'play')) { S.newTab = ''; save(); }
     if (tab !== 'more') R.backTab = tab;
     if (tab === 'shelf' || tab === 'animals') R.cottageView = tab;
     var changed = R.tab !== tab;
     R.tab = tab;
-    ['catch', 'shelf', 'animals', 'play', 'more'].forEach(function (k) { if ($('panel-' + k)) $('panel-' + k).hidden = k !== tab; });
-    ['nav-catch', 'nav-cottage', 'nav-play'].forEach(function (id) {
+    ['catch', 'shelf', 'animals', 'play', 'groups', 'more'].forEach(function (k) { if ($('panel-' + k)) $('panel-' + k).hidden = k !== tab; });
+    ['nav-catch', 'nav-cottage', 'nav-play', 'nav-groups'].forEach(function (id) {
       var b = $(id);
       if (!b) return;
       if (id === NAV_FOR[tab]) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (tab === 'shelf') renderShelf();
     if (tab === 'animals') renderAnimals();
+    if (tab === 'groups') WC.groups.shown();
     render();
     window.scrollTo(0, 0);
     // the new tab eases in
@@ -4129,6 +4212,10 @@
     }
     var opened = newlyOpen();
     if (opened.length) cards.push({ unlock: opened });
+    // this week's leaderboard: the catches go to your groups, with a card if they've put you top
+    weekAdd(list);
+    var top = WC.groups && WC.groups.awarded ? WC.groups.awarded(list) : null;
+    if (top) cards.push(top);
     save();
     render();
     try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
@@ -4178,6 +4265,7 @@
     if (r.errand) { showErrandDone(r.errand); return; }
     if (r.unlock) { showUnlock(r.unlock); return; }
     if (r.oldJars) { showOldJars(r); return; }
+    if (r.group) { if (WC.groups && WC.groups.card) WC.groups.card(r.group); else nextReveal(); return; }
     if (r.animal) { revealAnimal(r); return; }
     var t = T(r.id);
     var e = S.book[r.id];
@@ -4775,6 +4863,9 @@
     if (!e || !e.n) return null;
     var recs = (e.catches || []).filter(function (rec) { return rec && rec.photo === f.pk; });
     if (!recs.length) recs = [{ photo: f.pk, t: e.last || now() }];
+    var gone = recs.map(function (rec) { return { id: f.id, t: rec.t || 0, seed: rec.seed || 0 }; });
+    weekDrop(gone);
+    if (WC.groups && WC.groups.takenBack) WC.groups.takenBack(gone);
     var pts = 0;
     recs.forEach(function (rec) {
       e.n -= 1;
@@ -5674,6 +5765,14 @@
     render();
   }
 
+  /* what groups.js uses of the app (groups.js loads before this file and starts at the end of boot) */
+  var APP = {
+    state: function () { return S; }, week: weekTick, save: save, now: now, test: TEST,
+    toast: toast, showInfo: showInfo, closeSheet: closeSheet, nextReveal: nextReveal, queued: function () { return R.queue.length; },
+    sheetOpen: function () { return !$('overlay').hidden; }, busy: function () { return !!R.game || !$('overlay').hidden || !!S.drive || !$('hop').hidden; },
+    selectTab: selectTab, tab: function () { return R.tab; }, confetti: confetti, sfx: sfx
+  };
+
   function boot() {
     // saved before 1.0: things already done are ticked off quietly, and the shelves get the best wallpaper they've earned
     if (S.upgrade10) {
@@ -5705,6 +5804,7 @@
     }, 900);
     render();
     kick();
+    if (WC.groups && WC.groups.init) WC.groups.init(APP);
     setInterval(tick, 15000);
     setTimeout(checkForUpdate, 4000);
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
@@ -5743,7 +5843,27 @@
       photo: function (id) { R.pendingSpot = id; },
       levels: function () { openLevels(); },
       flying: function () { return flying(); },
-      recheck: function () { S.photoCheck = 0; return recheckPhotos(); }
+      recheck: function () { S.photoCheck = 0; return recheckPhotos(); },
+      week: function () { return weekTick(); },
+      // a catch straight onto the shelf, as if the game was won (for testing groups)
+      give: function (id, v) {
+        var before = RU.levelFor(S.points);
+        R.forceV = v || null;
+        var r = awardOne(id, id + '|' + today() + '|t' + rand32(), 'Testville', 'A test catch.', 'live', '');
+        R.forceV = null;
+        afterAward([r], before);
+        return r;
+      },
+      points: function (n) { S.points += n; save(); render(); },
+      takeBack: function (id) {
+        var e = S.book[id], rec = e && e.catches && e.catches[e.catches.length - 1];
+        if (!rec) return null;
+        if (!rec.photo) rec.photo = 'ptest' + rand32();
+        var out = takeBack({ id: id, pk: rec.photo, text: '' }, true);
+        save();
+        render();
+        return out;
+      }
     };
   }
 
