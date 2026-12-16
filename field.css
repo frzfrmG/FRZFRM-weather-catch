@@ -106,3 +106,4 @@ html.dusk .shelves.cabinet .jar-meta{--r-common:#B5BCCC;--r-uncommon:#7FD1A6;--r
 .window-sm .sky{border:0;border-radius:28px;box-shadow:var(--shadow)}
 .window-sm .sky::before,.window-sm .sky::after,.window-sm+.sill,.window-sm .sill{display:none}
 .ob-title{font-size:44px;font-weight:800;text-align:left}
+.ob-line{text-align:left}
