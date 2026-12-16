@@ -2020,7 +2020,7 @@
     if (isOpen('animals')) k.push('animal');
     if (isOpen('games')) { k.push('seek'); if (hopCaught().length) k.push('hop'); }
     if (jarCount()) k.push('variants', 'jar');
-    if (decorChoices() > DECOR_CATS.length) k.push('decor');
+    if (!PARKED_COTTAGE && decorChoices() > DECOR_CATS.length) k.push('decor');
     return k;
   }
   function makeErrand() {
@@ -2033,11 +2033,17 @@
     if (!parts.length) return null;
     return { d: today(), parts: parts, sw: false, done: 0 };
   }
+  var PARKED_PART = { decor: 1, animal: 1, seek: 1, hop: 1 };
   function errandToday() {
     if (!S.errand || S.errand.d !== today()) {
       var e = makeErrand();
       if (!e) return null;
       S.errand = e;
+      save();
+    }
+    // an errand made before the Field guide may ask for something that's now parked: it becomes "catch anything"
+    if (PARKED_COTTAGE && !S.errand.done && S.errand.parts.some(function (p) { return !p.ok && PARKED_PART[p.k]; })) {
+      S.errand.parts = S.errand.parts.map(function (p) { return !p.ok && PARKED_PART[p.k] ? { k: 'any' } : p; });
       save();
     }
     return S.errand;
@@ -2123,7 +2129,7 @@
   function showErrandDone(res) {
     showInfo({
       label: 'Today’s errand', labelClass: 'rc-rare', title: 'Errand done!', body: errandCardBody(res),
-      actions: res.gift ? [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }, { label: 'Put it up', primary: true, fn: function () { putUp(res.gift.cat, res.gift.it); } }] :
+      actions: res.gift && !PARKED_COTTAGE ? [{ label: R.queue.length ? 'Next' : 'Later', fn: nextReveal }, { label: 'Put it up', primary: true, fn: function () { putUp(res.gift.cat, res.gift.it); } }] :
         [{ label: R.queue.length ? 'Next' : 'Lovely', primary: true, fn: nextReveal }]
     });
     confetti(24);
