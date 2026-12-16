@@ -4,7 +4,7 @@
    spotter keeps them in a cache of its own, which is kept through updates. */
 var CACHE = 'frzfrm-wc-1.0.1';
 var FONTS = 'frzfrm-wc-fonts';
-var SHELL = ['./', './index.html', './app.css', './sfx.js', './rules.js', './sky.js', './variants.js', './kit.js', './jars-rain.js', './jars-wonders.js', './jars-storm.js', './animals.js', './zoo.js', './zoo-art.js', './seek.js', './seek-levels.js', './hop.js', './spotter.js', './game.js', './photocheck.js', './app.js', './manifest.webmanifest', './storms.json',
+var SHELL = ['./', './index.html', './app.css', './field.css', './sfx.js', './rules.js', './sky.js', './variants.js', './kit.js', './jars-rain.js', './jars-wonders.js', './jars-storm.js', './animals.js', './zoo.js', './zoo-art.js', './seek.js', './seek-levels.js', './hop.js', './spotter.js', './game.js', './photocheck.js', './app.js', './manifest.webmanifest', './storms.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/play-hop.jpg', './icons/play-seek.jpg'];
 
 self.addEventListener('install', function (e) {

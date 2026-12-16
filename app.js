@@ -1243,8 +1243,9 @@
     if (!box) return;
     var L = RU.levelFor(S.points), lo = RU.pointsFor(L), hi = RU.pointsFor(L + 1), nx = nextUnlock();
     var an = Object.keys(S.animals.book).length, jars = jarCount();
-    var sub = jars + ' ' + plural(jars, 'jar') + (S.open.animals ? ' and ' + an + ' ' + plural(an, 'animal') : '');
-    var html = '<div class="ck-text"><h1 class="ck-title">Your cottage</h1><span class="ck-sub">' + esc(sub) + '</span>' +
+    var total = RU.ORDERED.filter(function (t) { return RU.catchable(t); }).length;
+    var sub = jars + ' of ' + total + ' jars';
+    var html = '<div class="ck-text"><h1 class="ck-title">Your almanac</h1><span class="ck-sub">' + esc(sub) + '</span>' +
       '<button type="button" class="ck-level" id="ck-level" aria-label="' + esc((hi - S.points) + ' points to Level ' + (L + 1) + '. See what’s ahead') + '"><span class="bar" aria-hidden="true"><span style="width:' + Math.round((S.points - lo) / (hi - lo) * 100) + '%"></span></span>' +
       '<span class="ck-pts">' + (hi - S.points).toLocaleString('en-GB') + ' points to Level ' + (L + 1) + '</span>' +
       (nx ? '<span class="ck-next">' + (nx.cat ? swatch(nx.cat, nx.it.id) : icon('star', 14)) + (nx.L === L + 1 ? '' : 'Level ' + nx.L + ': ') + esc(nx.text) + '</span>' : '') + '</button></div>' +
@@ -2322,7 +2323,7 @@
     if (root.classList.contains('dusk') === on) return;
     root.classList.toggle('dusk', on);
     var m = $('theme-color');
-    if (m) m.setAttribute('content', on ? '#231C2B' : '#F5EEE1');
+    if (m) m.setAttribute('content', on ? '#0C111C' : '#FFFFFF');
     if (R.tab === 'shelf') requestAnimationFrame(function () { drawShelf(2, true); });
     if (R.tab === 'animals') renderAnimals();
   }
