@@ -487,6 +487,9 @@
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function dayKey(t) { var d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function nightKey(t) { return dayKey(t - 12 * HOUR); }
+  /* weeks run Monday to Sunday where the phone is: the midnight that starts the week t is in, and that Monday's dayKey */
+  function weekStart(t) { var d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); }
+  function weekKey(t) { return dayKey(weekStart(t)); }
 
   /* Sky Wonders the calendar says are up there right now, for a clear enough sky */
   function wonders(o, ctx) {
@@ -1098,7 +1101,7 @@
     classify: classify, changesFor: changesFor, wonders: wonders, spots: spots, spottable: spottable, SPOTTABLE: SPOTTABLE,
     sunElevation: sunElevation, nearestFullMoon: nearestFullMoon, moonDistance: moonDistance,
     isSupermoon: isSupermoon, moonIllumination: moonIllumination, meteorShower: meteorShower, eclipseNow: eclipseNow,
-    dayKey: dayKey, nightKey: nightKey,
+    dayKey: dayKey, nightKey: nightKey, weekStart: weekStart, weekKey: weekKey,
     levelFor: levelFor, pointsFor: pointsFor, titleFor: titleFor, TITLES: TITLES, UNLOCKS: UNLOCKS, unlocked: unlocked,
     LEVEL_REWARDS: LEVEL_REWARDS, levelRewardsAt: levelRewardsAt, isFlying: isFlying, cloudSunset: cloudSunset, horizonDip: horizonDip,
     SILVER_AT: SILVER_AT, GOLD_AT: GOLD_AT, TIERS: TIERS, tierFor: tierFor, nextTier: nextTier, tierReached: tierReached, catchable: catchable, SHELF_TOTAL: SHELF_TOTAL, rowTypes: rowTypes,

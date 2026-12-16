@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB" data-v="1.0.1">
+<html lang="en-GB" data-v="1.1.0">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -16,9 +16,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- on every release, bump data-v above and ?v= below to match VERSION in app.js, so a phone never mixes old and new files -->
-<link rel="stylesheet" href="app.css?v=1.0.1">
+<link rel="stylesheet" href="app.css?v=1.1.0">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
-<link rel="stylesheet" href="field.css?v=1.0.1">
+<link rel="stylesheet" href="field.css?v=1.1.0">
+<link rel="stylesheet" href="groups.css?v=1.1.0">
 </head>
 <body>
 <div class="app" id="app">
@@ -104,6 +105,8 @@
           <p class="catch-hint" id="catch-hint" aria-live="polite"></p>
         </div>
 
+        <div class="gp-strip-box" id="group-strip" hidden></div>
+
         <div class="block" id="also-block" hidden>
           <h2 class="h2" id="also-title">Also here right now</h2>
           <div class="chips" id="also"></div>
@@ -180,6 +183,8 @@
         </span>
       </button>
     </section>
+
+    <section class="panel" id="panel-groups" aria-label="Groups" hidden></section>
 
     <section class="panel" id="panel-more" aria-label="Settings" hidden>
       <div class="page-head page-head-row"><button class="back" type="button" id="more-back" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button><h1 class="ck-title">Settings</h1></div>
@@ -286,6 +291,10 @@
   <button class="nav-btn" type="button" id="nav-play" hidden>
     <span class="nav-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4.5 4.5 0 0 1 0 9h-1.2l-1.8-2h-4l-1.8 2H7A4.5 4.5 0 0 1 7 8z"></path><path d="M8 11v3M6.5 12.5h3"></path><circle cx="15.5" cy="11.5" r="0.9"></circle><circle cx="17.3" cy="13.6" r="0.9"></circle></svg></span>
     <span>Play</span>
+  </button>
+  <button class="nav-btn" type="button" id="nav-groups" hidden>
+    <span class="nav-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.6" r="3.1"></circle><path d="M3.6 19.4c.7-3.1 2.8-4.9 5.4-4.9s4.7 1.8 5.4 4.9"></path><circle cx="16.6" cy="9.6" r="2.5"></circle><path d="M15.6 14.5c2.4-.3 4.3 1.3 4.9 4.3"></path></svg></span>
+    <span>Groups</span>
   </button>
 </nav>
 
@@ -403,23 +412,25 @@
 </div>
 <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
 
-<script src="sfx.js?v=1.0.1" defer></script>
-<script src="rules.js?v=1.0.1" defer></script>
-<script src="sky.js?v=1.0.1" defer></script>
-<script src="variants.js?v=1.0.1" defer></script>
-<script src="kit.js?v=1.0.1" defer></script>
-<script src="jars-rain.js?v=1.0.1" defer></script>
-<script src="jars-wonders.js?v=1.0.1" defer></script>
-<script src="jars-storm.js?v=1.0.1" defer></script>
-<script src="animals.js?v=1.0.1" defer></script>
-<script src="zoo.js?v=1.0.1" defer></script>
-<script src="zoo-art.js?v=1.0.1" defer></script>
-<script src="seek.js?v=1.0.1" defer></script>
-<script src="seek-levels.js?v=1.0.1" defer></script>
-<script src="hop.js?v=1.0.1" defer></script>
-<script src="spotter.js?v=1.0.1" defer></script>
-<script src="game.js?v=1.0.1" defer></script>
-<script src="photocheck.js?v=1.0.1" defer></script>
-<script src="app.js?v=1.0.1" defer></script>
+<script src="sfx.js?v=1.1.0" defer></script>
+<script src="rules.js?v=1.1.0" defer></script>
+<script src="sky.js?v=1.1.0" defer></script>
+<script src="variants.js?v=1.1.0" defer></script>
+<script src="kit.js?v=1.1.0" defer></script>
+<script src="jars-rain.js?v=1.1.0" defer></script>
+<script src="jars-wonders.js?v=1.1.0" defer></script>
+<script src="jars-storm.js?v=1.1.0" defer></script>
+<script src="animals.js?v=1.1.0" defer></script>
+<script src="zoo.js?v=1.1.0" defer></script>
+<script src="zoo-art.js?v=1.1.0" defer></script>
+<script src="seek.js?v=1.1.0" defer></script>
+<script src="seek-levels.js?v=1.1.0" defer></script>
+<script src="hop.js?v=1.1.0" defer></script>
+<script src="spotter.js?v=1.1.0" defer></script>
+<script src="game.js?v=1.1.0" defer></script>
+<script src="photocheck.js?v=1.1.0" defer></script>
+<script src="groups-config.js?v=1.1.0" defer></script>
+<script src="groups.js?v=1.1.0" defer></script>
+<script src="app.js?v=1.1.0" defer></script>
 </body>
 </html>
